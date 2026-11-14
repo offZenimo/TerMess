@@ -1,3 +1,4 @@
+#include "options.hpp"
 #include "chat.hpp"
 #include "protocol.hpp"
 
