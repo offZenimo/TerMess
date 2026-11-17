@@ -3,33 +3,617 @@
 #include "protocol.hpp"
 
 #include <QFormLayout>
+#include <QGridLayout>
+#include <QHostAddress>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
+#include <QRegularExpressionValidator>
+#include <QScrollBar>
+#include <QSignalBlocker>
 #include <QSpinBox>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QTextCursor>
+#include <QTextEdit>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <utility>
+
+namespace {
+
+QByteArray takeField(QByteArray& line) {
+    const auto space = line.indexOf(' ');
+    if (space < 0) {
+        return std::exchange(line, {});
+    }
+    const auto field = line.left(space);
+    line.remove(0, space + 1);
+    return field;
+}
+
+bool validName(const QString& name) {
+    return protocol::isValidName(name.toUtf8().toStdString());
+}
+
+QString chatKey(const QString& name, bool room) {
+    return (room ? QStringLiteral("#") : QStringLiteral("@")) + name;
+}
+
+constexpr qsizetype maxVisibleMessages = 250;
+
+}  // namespace
 
 ChatWindow::ChatWindow() {
     setWindowTitle(QStringLiteral("TerMess"));
+    setMinimumSize(420, 400);
     resize(960, 640);
 
+    pages_ = new QStackedWidget;
+    pages_->addWidget(buildLogin());
+    pages_->addWidget(buildChats());
+    setCentralWidget(pages_);
+    nickname_->setFocus();
+
+    requestTimer_.setSingleShot(true);
+    connect(&requestTimer_, &QTimer::timeout, this, [this] {
+        endSession(tr("The server did not finish the request. Reconnect to continue."));
+        connection_.close();
+    });
+    connect(&connection_, &ServerConnection::closed, this, [this](const QString& reason) {
+        if (signedIn_ || !connect_->isEnabled()) {
+            endSession(reason);
+        }
+    });
+    connect(&connection_, &ServerConnection::signedIn, this, [this] {
+        signedIn_ = true;
+        pages_->setCurrentIndex(1);
+        feedback_->setText(tr("Signed in as %1").arg(self_));
+        newChat_->setFocus();
+        refreshControls();
+    });
+    connect(&connection_, &ServerConnection::response, this, &ChatWindow::handleResponse);
+}
+
+QWidget* ChatWindow::buildLogin() {
     auto* page = new QWidget;
-    auto* layout = new QVBoxLayout(page);
+    auto* outer = new QGridLayout(page);
+    auto* card = new QWidget;
+    card->setMaximumWidth(420);
+    outer->addWidget(card, 0, 0, Qt::AlignCenter);
+    auto* layout = new QVBoxLayout(card);
+    layout->setSpacing(12);
+    auto* brand = new QLabel(QStringLiteral("TerMess"));
+    brand->setObjectName(QStringLiteral("brand"));
+    layout->addWidget(brand);
+
     auto* form = new QFormLayout;
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     host_ = new QLineEdit(QStringLiteral("127.0.0.1"));
+    host_->setObjectName(QStringLiteral("host"));
     port_ = new QSpinBox;
+    port_->setObjectName(QStringLiteral("port"));
     port_->setRange(1, 65535);
     port_->setValue(protocol::defaultPort);
     nickname_ = new QLineEdit;
+    nickname_->setObjectName(QStringLiteral("nickname"));
     nickname_->setMaxLength(protocol::maxNameLength);
-    connect_ = new QPushButton(tr("Connect"));
-    connect_->setEnabled(false);
-
+    nickname_->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(QStringLiteral("[A-Za-z0-9_]{1,24}")), nickname_));
+    key_ = new QLineEdit;
+    key_->setObjectName(QStringLiteral("deviceKey"));
+    key_->setEchoMode(QLineEdit::Password);
+    key_->setPlaceholderText(tr("Leave empty for guest access"));
+    form->addRow(tr("&Nickname"), nickname_);
     form->addRow(tr("&Server IPv4"), host_);
     form->addRow(tr("&Port"), port_);
-    form->addRow(tr("&Nickname"), nickname_);
+    form->addRow(tr("Device &key"), key_);
     layout->addLayout(form);
+
+    connect_ = new QPushButton(tr("Connect"));
+    connect_->setObjectName(QStringLiteral("connectButton"));
+    connect_->setProperty("primary", true);
     layout->addWidget(connect_);
-    layout->addStretch();
-    setCentralWidget(page);
+    loginNotice_ = new QLabel;
+    loginNotice_->setTextFormat(Qt::PlainText);
+    loginNotice_->setWordWrap(true);
+    layout->addWidget(loginNotice_);
+    connect(connect_, &QPushButton::clicked, this, &ChatWindow::startSession);
+    for (auto* field : {nickname_, host_, key_}) {
+        connect(field, &QLineEdit::returnPressed, this, &ChatWindow::startSession);
+    }
+    return page;
+}
+
+QWidget* ChatWindow::buildChats() {
+    auto* page = new QWidget;
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+
+    auto* splitter = new QSplitter;
+    splitter->setObjectName(QStringLiteral("workspace"));
+    auto* left = new QWidget;
+    left->setObjectName(QStringLiteral("sidebarPanel"));
+    auto* listLayout = new QVBoxLayout(left);
+    listLayout->setContentsMargins(14, 14, 14, 14);
+    auto* listTitle = new QLabel(tr("Chats"));
+    listTitle->setProperty("heading", true);
+    listLayout->addWidget(listTitle);
+    sidebar_ = new QListWidget;
+    sidebar_->setObjectName(QStringLiteral("chatList"));
+    sidebar_->setAccessibleName(tr("Chat list"));
+    listLayout->addWidget(sidebar_, 1);
+    newChat_ = new QPushButton(tr("New chat"));
+    joinRoom_ = new QPushButton(tr("Join room"));
+    listLayout->addWidget(newChat_);
+    listLayout->addWidget(joinRoom_);
+
+    auto* right = new QWidget;
+    auto* conversationLayout = new QVBoxLayout(right);
+    conversationLayout->setContentsMargins(18, 14, 18, 14);
+    auto* header = new QHBoxLayout;
+    chatTitle_ = new QLabel;
+    chatTitle_->setTextFormat(Qt::PlainText);
+    chatTitle_->setProperty("heading", true);
+    header->addWidget(chatTitle_, 1);
+    leaveRoom_ = new QPushButton(tr("Leave room"));
+    header->addWidget(leaveRoom_);
+    auto* disconnect = new QPushButton(tr("Disconnect"));
+    header->addWidget(disconnect);
+    conversationLayout->addLayout(header);
+
+    transcript_ = new QTextEdit;
+    transcript_->setObjectName(QStringLiteral("transcript"));
+    transcript_->setAccessibleName(tr("Conversation messages"));
+    transcript_->setReadOnly(true);
+    conversationLayout->addWidget(transcript_, 1);
+
+    composerBar_ = new QWidget;
+    auto* composeLayout = new QHBoxLayout(composerBar_);
+    composeLayout->setContentsMargins(0, 0, 0, 0);
+    composer_ = new QLineEdit;
+    composer_->setObjectName(QStringLiteral("composer"));
+    composer_->setAccessibleName(tr("Message"));
+    composer_->setPlaceholderText(tr("Write a message"));
+    composeLayout->addWidget(composer_, 1);
+    send_ = new QPushButton(tr("Send"));
+    send_->setObjectName(QStringLiteral("sendButton"));
+    send_->setProperty("primary", true);
+    composeLayout->addWidget(send_);
+    conversationLayout->addWidget(composerBar_);
+    feedback_ = new QLabel;
+    feedback_->setObjectName(QStringLiteral("feedback"));
+    feedback_->setTextFormat(Qt::PlainText);
+    feedback_->setWordWrap(true);
+    conversationLayout->addWidget(feedback_);
+
+    splitter->addWidget(left);
+    splitter->addWidget(right);
+    splitter->setSizes({235, 725});
+    splitter->setStretchFactor(1, 1);
+    splitter->setCollapsible(1, false);
+    layout->addWidget(splitter);
+
+    connect(newChat_, &QPushButton::clicked, this, [this] { addChat(false); });
+    connect(joinRoom_, &QPushButton::clicked, this, [this] { addChat(true); });
+    connect(leaveRoom_, &QPushButton::clicked, this, &ChatWindow::leaveRoom);
+    connect(disconnect, &QPushButton::clicked, &connection_, &ServerConnection::close);
+    connect(sidebar_, &QListWidget::currentItemChanged, this, &ChatWindow::chooseChat);
+    connect(composer_, &QLineEdit::returnPressed, this, &ChatWindow::sendMessage);
+    connect(send_, &QPushButton::clicked, this, &ChatWindow::sendMessage);
+    connect(composer_, &QLineEdit::textEdited, this, [this](const QString& text) {
+        if (auto chat = chats_.find(activeChat_); chat != chats_.end()) {
+            chat->draft = text;
+        }
+    });
+    return page;
+}
+
+void ChatWindow::startSession() {
+    if (!connect_->isEnabled()) {
+        return;
+    }
+    const QHostAddress address(host_->text().trimmed());
+    if (!validName(nickname_->text()) || address.protocol() != QAbstractSocket::IPv4Protocol) {
+        loginNotice_->setText(tr("Enter a nickname and a numeric IPv4 address."));
+        return;
+    }
+    const auto key = key_->text().trimmed().toLatin1();
+    if (!key.isEmpty() && (address != QHostAddress::LocalHost ||
+                           !protocol::isValidDeviceKey(key.toStdString()))) {
+        loginNotice_->setText(tr("Use a 64-digit lowercase hex key with server 127.0.0.1."));
+        return;
+    }
+    self_ = nickname_->text();
+    account_ = !key.isEmpty();
+    connect_->setEnabled(false);
+    loginNotice_->setText(tr("Connecting…"));
+    connection_.open(address, static_cast<quint16>(port_->value()), self_.toLatin1(), key);
+    key_->clear();
+}
+
+void ChatWindow::endSession(const QString& reason) {
+    signedIn_ = false;
+    requestTimer_.stop();
+    pending_ = {};
+    history_.clear();
+    activeChat_.clear();
+    chats_.clear();
+    {
+        const QSignalBlocker blocker(sidebar_);
+        sidebar_->clear();
+    }
+    composer_->clear();
+    transcript_->clear();
+    pages_->setCurrentIndex(0);
+    loginNotice_->setText(reason);
+    connect_->setEnabled(true);
+    connect_->setFocus();
+}
+
+void ChatWindow::addChat(bool room) {
+    bool accepted = false;
+    const auto name = QInputDialog::getText(this, room ? tr("Join room") : tr("New chat"),
+        room ? tr("Room name") : tr("Recipient nickname"), QLineEdit::Normal, {}, &accepted).trimmed();
+    if (!accepted || !signedIn_) {
+        return;
+    }
+    if (!validName(name)) {
+        feedback_->setText(tr("Use 1–24 Latin letters, digits or underscores."));
+        return;
+    }
+    const auto key = chatKey(name, room);
+    if (room && !chats_.contains(key)) {
+        request("JOIN " + name.toLatin1(), {Command::join, key, {}, 0});
+    } else {
+        const auto chat = ensureChat(name, room);
+        sidebar_->setCurrentItem(chats_[chat].entry);
+        composer_->setFocus();
+    }
+}
+
+void ChatWindow::leaveRoom() {
+    const auto chat = chats_.constFind(activeChat_);
+    if (chat != chats_.cend() && chat->room) {
+        request("LEAVE " + chat->name.toLatin1(), {Command::leave, activeChat_, {}, 0});
+    }
+}
+
+QString ChatWindow::ensureChat(const QString& name, bool room) {
+    const auto key = chatKey(name, room);
+    if (chats_.contains(key)) {
+        return key;
+    }
+    Conversation chat;
+    chat.name = name;
+    chat.room = room;
+    chat.entry = new QListWidgetItem;
+    chat.entry->setData(Qt::UserRole, key);
+    updateEntry(chat);
+    chats_.insert(key, chat);
+    sidebar_->addItem(chat.entry);
+    return key;
+}
+
+void ChatWindow::updateEntry(Conversation& chat) {
+    QString text = chat.room ? QStringLiteral("# ") + chat.name : chat.name;
+    if (chat.unread) {
+        text += tr(" (%1 unread)").arg(chat.unread);
+    }
+    chat.entry->setText(text);
+}
+
+void ChatWindow::chooseChat() {
+    const auto* entry = sidebar_->currentItem();
+    activeChat_ = entry ? entry->data(Qt::UserRole).toString() : QString{};
+    if (auto chat = chats_.find(activeChat_); chat != chats_.end()) {
+        chat->unread = 0;
+        updateEntry(*chat);
+        composer_->setText(chat->draft);
+    } else {
+        composer_->clear();
+    }
+    renderChat(true);
+    refreshControls();
+    runChatRequests();
+}
+
+void ChatWindow::sendMessage() {
+    auto chat = chats_.find(activeChat_);
+    if (!signedIn_ || pending_.command != Command::none || chat == chats_.end()) {
+        return;
+    }
+    const auto body = composer_->text();
+    const auto encoded = body.toUtf8();
+    if (body.trimmed().isEmpty()) {
+        return;
+    }
+    if (std::any_of(encoded.begin(), encoded.end(), [](unsigned char ch) { return ch < 32 || ch == 127; })) {
+        feedback_->setText(tr("Send a single line of text."));
+        return;
+    }
+    auto wire = (chat->room ? "POST " : "SEND2 ") + chat->name.toLatin1() + ' ' + encoded;
+    if (wire.size() > static_cast<qsizetype>(protocol::maxLineLength)) {
+        feedback_->setText(tr("This message exceeds the server's UTF-8 length limit."));
+        return;
+    }
+    request(wire, {Command::send, activeChat_, body, 0});
+}
+
+bool ChatWindow::request(const QByteArray& wire, Request pending) {
+    if (pending_.command != Command::none || !connection_.send(wire)) {
+        return false;
+    }
+    if (pending.command != Command::read) {
+        feedback_->clear();
+    }
+    pending_ = std::move(pending);
+    requestTimer_.start(5000);
+    refreshControls();
+    return true;
+}
+
+void ChatWindow::finishRequest(const QString& error) {
+    requestTimer_.stop();
+    pending_ = {};
+    if (!error.isEmpty()) {
+        feedback_->setText(error);
+    }
+    refreshControls();
+    runChatRequests();
+}
+
+void ChatWindow::runChatRequests() {
+    auto chat = chats_.find(activeChat_);
+    if (!signedIn_ || pending_.command != Command::none || chat == chats_.end() || chat->room) {
+        return;
+    }
+    if (account_ && !chat->historyLoaded) {
+        history_.clear();
+        chat->historyLoaded = true;
+        request("HISTORY " + chat->name.toLatin1(), {Command::history, activeChat_, {}, 0});
+        return;
+    }
+    if (!isVisible()) {
+        return;
+    }
+    for (const auto& message : chat->messages) {
+        if (message.id != 0 && message.sender != self_ && !message.deleted &&
+            (message.status == "SENT" || message.status == "DELIVERED")) {
+            request("READ " + QByteArray::number(message.id), {Command::read, activeChat_, {}, message.id});
+            return;
+        }
+    }
+}
+
+void ChatWindow::refreshControls() {
+    const auto chat = chats_.constFind(activeChat_);
+    const bool hasChat = chat != chats_.cend();
+    const bool idle = signedIn_ && pending_.command == Command::none;
+    chatTitle_->setText(hasChat ? (chat->room ? QStringLiteral("# ") : QString{}) + chat->name : tr("Messages"));
+    composerBar_->setVisible(hasChat);
+    composer_->setEnabled(hasChat);
+    send_->setEnabled(idle && hasChat);
+    newChat_->setEnabled(idle);
+    joinRoom_->setEnabled(idle);
+    leaveRoom_->setVisible(hasChat && chat->room);
+    leaveRoom_->setEnabled(idle);
+}
+
+void ChatWindow::appendMessage(const QString& key, Message message, bool incoming) {
+    auto& chat = chats_[key];
+    if (chat.messages.size() >= maxVisibleMessages) {
+        chat.messages.removeFirst();
+    }
+    chat.messages.append(std::move(message));
+    if (key == activeChat_) {
+        renderChat();
+    } else if (incoming) {
+        ++chat.unread;
+        updateEntry(chat);
+    }
+}
+
+ChatWindow::Message* ChatWindow::findMessage(qint64 id) {
+    if (id == 0) {
+        return nullptr;
+    }
+    for (auto& chat : chats_) {
+        const auto match = std::find_if(chat.messages.begin(), chat.messages.end(),
+            [id](const Message& message) { return message.id == id; });
+        if (match != chat.messages.end()) {
+            return &*match;
+        }
+    }
+    return nullptr;
+}
+
+void ChatWindow::handleMessage(const QByteArray& command, const QByteArray& fields) {
+    auto rest = fields;
+    const bool room = command == "ROOM";
+    const auto roomName = room ? QString::fromLatin1(takeField(rest)) : QString{};
+    const auto id = command == "MSG2" ? takeField(rest).toLongLong() : 0;
+    const auto sender = QString::fromLatin1(takeField(rest));
+    const auto reply = command == "MSG2" ? takeField(rest).toLongLong() : 0;
+    if (!validName(sender) || (room && !validName(roomName)) || (command == "MSG2" && id == 0)) {
+        return;
+    }
+    if (id != 0 && findMessage(id)) {
+        return;
+    }
+    const auto key = ensureChat(room ? roomName : sender, room);
+    appendMessage(key, {id, sender, QString::fromUtf8(rest), "SENT", false, reply}, true);
+    runChatRequests();
+}
+
+void ChatWindow::handleState(qint64 id, const QByteArray& status) {
+    if (id == 0) {
+        return;
+    }
+    if (pending_.command == Command::send && !chats_[pending_.chat].room && status == "SENT") {
+        // A self-message can arrive before the send confirmation with the same ID.
+        if (auto* existing = findMessage(id)) {
+            existing->status = status;
+        } else {
+            appendMessage(pending_.chat, {id, self_, pending_.body, status}, false);
+        }
+        auto& draft = chats_[pending_.chat].draft;
+        if (draft == pending_.body) {
+            draft.clear();
+            if (pending_.chat == activeChat_) {
+                composer_->clear();
+            }
+        }
+        finishRequest();
+    } else if (auto* existing = findMessage(id)) {
+        existing->status = status;
+        renderChat();
+    }
+}
+
+void ChatWindow::updateMessage(const QByteArray& command, const QByteArray& fields) {
+    auto rest = fields;
+    if (auto* message = findMessage(takeField(rest).toLongLong())) {
+        message->deleted = command == "DELETED";
+        message->body = QString::fromUtf8(rest);
+        renderChat();
+    }
+}
+
+void ChatWindow::loadHistoryRecord(const QByteArray& fields) {
+    auto rest = fields;
+    const auto id = takeField(rest).toLongLong();
+    const auto sender = QString::fromLatin1(takeField(rest));
+    const auto recipient = QString::fromLatin1(takeField(rest));
+    const auto reply = takeField(rest).toLongLong();
+    const auto status = takeField(rest);
+    const auto marker = takeField(rest);
+    const auto peer = chats_[pending_.chat].name;
+    if (id > 0 && history_.size() < 20 &&
+        ((sender == self_ && recipient == peer) || (sender == peer && recipient == self_)) &&
+        (marker == "BODY" || marker == "DELETED")) {
+        history_.append({id, sender, QString::fromUtf8(rest), status, marker == "DELETED", reply});
+    }
+}
+
+void ChatWindow::handleResponse(const QByteArray& line) {
+    auto fields = line;
+    const auto command = takeField(fields);
+    if (command == "ERR") {
+        if (pending_.command == Command::read) {
+            if (auto* message = findMessage(pending_.messageId)) {
+                message->status.clear();
+            }
+            finishRequest();
+        } else {
+            finishRequest(chatError(fields));
+        }
+    } else if (command == "MSG2" || command == "MSG" || command == "ROOM") {
+        handleMessage(command, fields);
+    } else if (command == "STATE") {
+        const auto id = takeField(fields).toLongLong();
+        handleState(id, fields);
+    } else if (command == "EDITED" || command == "DELETED") {
+        updateMessage(command, fields);
+    } else if (command == "HISTORY" && pending_.command == Command::history) {
+        loadHistoryRecord(fields);
+    } else if (line == "OK HISTORY" && pending_.command == Command::history) {
+        auto& messages = chats_[pending_.chat].messages;
+        for (auto& live : messages) {
+            const bool exists = live.id != 0 && std::any_of(history_.cbegin(), history_.cend(),
+                [&live](const Message& saved) { return saved.id == live.id; });
+            if (!exists) {
+                history_.append(std::move(live));
+            }
+        }
+        while (history_.size() > maxVisibleMessages) {
+            history_.removeFirst();
+        }
+        messages = std::exchange(history_, {});
+        if (pending_.chat == activeChat_) {
+            renderChat(true);
+        }
+        finishRequest();
+    } else if (line == "OK READ " + QByteArray::number(pending_.messageId) && pending_.command == Command::read) {
+        if (auto* message = findMessage(pending_.messageId)) {
+            message->status = "READ";
+        }
+        finishRequest();
+    } else if (line == "OK JOIN " + pending_.chat.mid(1).toLatin1() && pending_.command == Command::join) {
+        const auto key = ensureChat(pending_.chat.mid(1), true);
+        sidebar_->setCurrentItem(chats_[key].entry);
+        composer_->setFocus();
+        finishRequest();
+    } else if (line == "OK LEAVE " + pending_.chat.mid(1).toLatin1() && pending_.command == Command::leave) {
+        const auto key = pending_.chat;
+        auto* entry = chats_[key].entry;
+        chats_.remove(key);
+        delete entry;
+        finishRequest();
+    } else if (line == "OK POST " + pending_.chat.mid(1).toLatin1() && pending_.command == Command::send) {
+        appendMessage(pending_.chat, {0, self_, pending_.body, "SENT"}, false);
+        auto& draft = chats_[pending_.chat].draft;
+        if (draft == pending_.body) {
+            draft.clear();
+            if (pending_.chat == activeChat_) {
+                composer_->clear();
+            }
+        }
+        finishRequest();
+    }
+}
+
+QString ChatWindow::chatError(const QByteArray& code) const {
+    if (code == "RECIPIENT_OFFLINE") {
+        return tr("The recipient is offline.");
+    }
+    if (code == "AUTH_REQUIRED") {
+        return tr("This action requires an account.");
+    }
+    if (code == "ROOM_LIMIT") {
+        return tr("Leave a room before joining another one.");
+    }
+    return tr("Server rejected the request (%1).").arg(QString::fromLatin1(code));
+}
+
+void ChatWindow::renderChat(bool scrollToEnd) {
+    const auto chat = chats_.constFind(activeChat_);
+    auto* scrollbar = transcript_->verticalScrollBar();
+    const int previousScroll = scrollbar->value();
+    const bool follow = scrollToEnd || previousScroll == scrollbar->maximum();
+    transcript_->clear();
+    if (chat == chats_.cend()) {
+        transcript_->setPlaceholderText(tr("Open a chat by nickname or join a room."));
+        return;
+    }
+    transcript_->setPlaceholderText(tr("No messages yet."));
+
+    QTextCursor cursor(transcript_->document());
+    QTextCharFormat author;
+    author.setFontWeight(QFont::Bold);
+    QTextCharFormat normal;
+    QTextBlockFormat header;
+    header.setTopMargin(10);
+    for (const auto& message : chat->messages) {
+        if (!cursor.atStart()) {
+            cursor.insertBlock();
+        }
+        cursor.setBlockFormat(header);
+        auto label = message.sender == self_ ? tr("You") : message.sender;
+        if (message.sender == self_ && !message.status.isEmpty()) {
+            const auto state = message.status == "READ" ? tr("Read")
+                : message.status == "DELIVERED" ? tr("Delivered") : tr("Sent");
+            label += QStringLiteral(" · ") + state;
+        }
+        if (message.replyTo != 0) {
+            label += tr(" · Reply to #%1").arg(message.replyTo);
+        }
+        cursor.insertText(label, author);
+        cursor.insertBlock(QTextBlockFormat{}, normal);
+        cursor.insertText(message.deleted ? tr("Message deleted") : message.body, normal);
+    }
+    scrollbar->setValue(follow ? scrollbar->maximum() : previousScroll);
 }

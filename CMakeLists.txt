@@ -12,6 +12,8 @@ qt_add_executable(termess-desktop
     desktop/main.cpp
     desktop/chat_window.cpp
     desktop/chat_window.hpp
+    desktop/server_connection.cpp
+    desktop/server_connection.hpp
 )
 set_target_properties(termess-desktop PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)
 target_include_directories(termess-desktop PRIVATE src)
