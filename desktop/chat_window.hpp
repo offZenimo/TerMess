@@ -7,13 +7,16 @@
 #include <QMainWindow>
 #include <QString>
 
+class QAction;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
 class QPushButton;
 class QSpinBox;
+class QSplitter;
 class QStackedWidget;
+class QSystemTrayIcon;
 class QTextEdit;
 
 class ChatWindow final : public QMainWindow {
@@ -21,6 +24,10 @@ class ChatWindow final : public QMainWindow {
 
 public:
     explicit ChatWindow();
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
     struct Message {
@@ -52,6 +59,11 @@ private:
 
     QWidget* buildLogin();
     QWidget* buildChats();
+    void buildMenus();
+    void setupTray();
+    void setSidebarVisible(bool visible);
+    void updateLayout();
+    void markActiveChatRead();
     void startSession();
     void endSession(const QString& reason);
     void addChat(bool room);
@@ -65,6 +77,7 @@ private:
     void loadHistoryRecord(const QByteArray& fields);
 
     bool request(const QByteArray& wire, Request pending);
+    void completeSend(qint64 id);
     void finishRequest(const QString& error = {});
     void runChatRequests();
     void refreshControls();
@@ -84,6 +97,7 @@ private:
     Request pending_;
     bool account_ = false;
     bool signedIn_ = false;
+    bool compact_ = false;
 
     QStackedWidget* pages_;
     QLineEdit* host_;
@@ -92,7 +106,13 @@ private:
     QLineEdit* key_;
     QPushButton* connect_;
     QLabel* loginNotice_;
+    QSplitter* splitter_;
+    QWidget* sidebarPanel_;
     QListWidget* sidebar_;
+    QPushButton* toggleChats_;
+    QAction* disconnectAction_;
+    QAction* minimizeAction_ = nullptr;
+    QSystemTrayIcon* tray_ = nullptr;
     QLabel* chatTitle_;
     QLabel* feedback_;
     QTextEdit* transcript_;

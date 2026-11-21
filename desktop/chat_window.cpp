@@ -1,7 +1,10 @@
 #include "chat_window.hpp"
 
+#include "appearance.hpp"
 #include "protocol.hpp"
 
+#include <QActionGroup>
+#include <QApplication>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHostAddress>
@@ -9,13 +12,17 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenuBar>
 #include <QPushButton>
 #include <QRegularExpressionValidator>
+#include <QResizeEvent>
 #include <QScrollBar>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QSystemTrayIcon>
 #include <QTextCursor>
 #include <QTextEdit>
 #include <QVBoxLayout>
@@ -49,13 +56,16 @@ constexpr qsizetype maxVisibleMessages = 250;
 
 ChatWindow::ChatWindow() {
     setWindowTitle(QStringLiteral("TerMess"));
-    setMinimumSize(420, 400);
-    resize(960, 640);
+    setWindowIcon(desktopIcon());
 
     pages_ = new QStackedWidget;
     pages_->addWidget(buildLogin());
     pages_->addWidget(buildChats());
     setCentralWidget(pages_);
+    buildMenus();
+    setupTray();
+    setMinimumSize(420, 400);
+    resize(960, 640);
     nickname_->setFocus();
 
     requestTimer_.setSingleShot(true);
@@ -71,6 +81,7 @@ ChatWindow::ChatWindow() {
     connect(&connection_, &ServerConnection::signedIn, this, [this] {
         signedIn_ = true;
         pages_->setCurrentIndex(1);
+        setSidebarVisible(true);
         feedback_->setText(tr("Signed in as %1").arg(self_));
         newChat_->setFocus();
         refreshControls();
@@ -133,11 +144,11 @@ QWidget* ChatWindow::buildChats() {
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    auto* splitter = new QSplitter;
-    splitter->setObjectName(QStringLiteral("workspace"));
-    auto* left = new QWidget;
-    left->setObjectName(QStringLiteral("sidebarPanel"));
-    auto* listLayout = new QVBoxLayout(left);
+    splitter_ = new QSplitter;
+    splitter_->setObjectName(QStringLiteral("workspace"));
+    sidebarPanel_ = new QWidget;
+    sidebarPanel_->setObjectName(QStringLiteral("sidebarPanel"));
+    auto* listLayout = new QVBoxLayout(sidebarPanel_);
     listLayout->setContentsMargins(14, 14, 14, 14);
     auto* listTitle = new QLabel(tr("Chats"));
     listTitle->setProperty("heading", true);
@@ -147,7 +158,9 @@ QWidget* ChatWindow::buildChats() {
     sidebar_->setAccessibleName(tr("Chat list"));
     listLayout->addWidget(sidebar_, 1);
     newChat_ = new QPushButton(tr("New chat"));
+    newChat_->setObjectName(QStringLiteral("newChat"));
     joinRoom_ = new QPushButton(tr("Join room"));
+    joinRoom_->setObjectName(QStringLiteral("joinRoom"));
     listLayout->addWidget(newChat_);
     listLayout->addWidget(joinRoom_);
 
@@ -155,14 +168,17 @@ QWidget* ChatWindow::buildChats() {
     auto* conversationLayout = new QVBoxLayout(right);
     conversationLayout->setContentsMargins(18, 14, 18, 14);
     auto* header = new QHBoxLayout;
+    toggleChats_ = new QPushButton(tr("Hide chats"));
+    toggleChats_->setObjectName(QStringLiteral("toggleChats"));
+    toggleChats_->setAccessibleName(tr("Show or hide the chat list"));
+    header->addWidget(toggleChats_);
     chatTitle_ = new QLabel;
     chatTitle_->setTextFormat(Qt::PlainText);
     chatTitle_->setProperty("heading", true);
+    chatTitle_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     header->addWidget(chatTitle_, 1);
     leaveRoom_ = new QPushButton(tr("Leave room"));
     header->addWidget(leaveRoom_);
-    auto* disconnect = new QPushButton(tr("Disconnect"));
-    header->addWidget(disconnect);
     conversationLayout->addLayout(header);
 
     transcript_ = new QTextEdit;
@@ -190,26 +206,177 @@ QWidget* ChatWindow::buildChats() {
     feedback_->setWordWrap(true);
     conversationLayout->addWidget(feedback_);
 
-    splitter->addWidget(left);
-    splitter->addWidget(right);
-    splitter->setSizes({235, 725});
-    splitter->setStretchFactor(1, 1);
-    splitter->setCollapsible(1, false);
-    layout->addWidget(splitter);
+    splitter_->addWidget(sidebarPanel_);
+    splitter_->addWidget(right);
+    splitter_->setSizes({235, 725});
+    splitter_->setStretchFactor(1, 1);
+    splitter_->setChildrenCollapsible(false);
+    layout->addWidget(splitter_);
 
     connect(newChat_, &QPushButton::clicked, this, [this] { addChat(false); });
     connect(joinRoom_, &QPushButton::clicked, this, [this] { addChat(true); });
     connect(leaveRoom_, &QPushButton::clicked, this, &ChatWindow::leaveRoom);
-    connect(disconnect, &QPushButton::clicked, &connection_, &ServerConnection::close);
+    connect(toggleChats_, &QPushButton::clicked, this, [this] {
+        setSidebarVisible(sidebarPanel_->isHidden());
+        if (!sidebarPanel_->isHidden()) {
+            sidebar_->setFocus();
+        }
+    });
     connect(sidebar_, &QListWidget::currentItemChanged, this, &ChatWindow::chooseChat);
     connect(composer_, &QLineEdit::returnPressed, this, &ChatWindow::sendMessage);
     connect(send_, &QPushButton::clicked, this, &ChatWindow::sendMessage);
-    connect(composer_, &QLineEdit::textEdited, this, [this](const QString& text) {
+    connect(composer_, &QLineEdit::textChanged, this, [this](const QString& text) {
         if (auto chat = chats_.find(activeChat_); chat != chats_.end()) {
             chat->draft = text;
         }
     });
     return page;
+}
+
+void ChatWindow::buildMenus() {
+    auto* chat = menuBar()->addMenu(tr("&Chat"));
+    auto* newChat = chat->addAction(tr("New chat"), QKeySequence::New, this, [this] {
+        if (newChat_->isEnabled() && signedIn_) {
+            addChat(false);
+        }
+    });
+    newChat->setToolTip(tr("New chat by nickname"));
+    chat->addAction(tr("Chat list"), QKeySequence(QStringLiteral("Ctrl+L")), this, [this] {
+        if (signedIn_) {
+            setSidebarVisible(true);
+            sidebar_->setFocus();
+        }
+    });
+    chat->addAction(tr("Message field"), QKeySequence(QStringLiteral("Ctrl+M")), this, [this] {
+        if (signedIn_ && !activeChat_.isEmpty()) {
+            composer_->setFocus();
+        }
+    });
+    disconnectAction_ = chat->addAction(tr("Disconnect"), &connection_, &ServerConnection::close);
+    disconnectAction_->setObjectName(QStringLiteral("disconnectAction"));
+    disconnectAction_->setEnabled(false);
+    chat->addAction(tr("Quit"), QKeySequence::Quit, qApp, &QApplication::quit);
+
+    auto* view = menuBar()->addMenu(tr("&View"));
+    auto* theme = view->addMenu(tr("Theme"));
+    auto* themes = new QActionGroup(theme);
+    const auto addTheme = [theme, themes](const QString& label, const QString& value) {
+        auto* action = theme->addAction(label);
+        action->setCheckable(true);
+        action->setChecked(QSettings().value(QStringLiteral("theme"), QStringLiteral("system")) == value);
+        themes->addAction(action);
+        QObject::connect(action, &QAction::triggered, [value] {
+            QSettings settings;
+            settings.setValue(QStringLiteral("theme"), value);
+            applyAppearance(value, settings.value(QStringLiteral("scale"), 100).toInt());
+        });
+    };
+    addTheme(tr("System"), QStringLiteral("system"));
+    addTheme(tr("Light"), QStringLiteral("light"));
+    addTheme(tr("Dark"), QStringLiteral("dark"));
+
+    auto* scaleMenu = view->addMenu(tr("Text size"));
+    auto* scales = new QActionGroup(scaleMenu);
+    for (int scale : {100, 115, 130, 150}) {
+        auto* action = scaleMenu->addAction(QStringLiteral("%1%").arg(scale));
+        action->setCheckable(true);
+        action->setChecked(QSettings().value(QStringLiteral("scale"), 100).toInt() == scale);
+        scales->addAction(action);
+        connect(action, &QAction::triggered, this, [this, scale] {
+            QSettings settings;
+            settings.setValue(QStringLiteral("scale"), scale);
+            applyAppearance(settings.value(QStringLiteral("theme"), QStringLiteral("system")).toString(), scale);
+            renderChat();
+        });
+    }
+
+    auto* languages = view->addMenu(tr("Language on next launch"));
+    auto* languageGroup = new QActionGroup(languages);
+    const auto current = QSettings().value(QStringLiteral("language"), QStringLiteral("system")).toString();
+    const QList<QPair<QString, QString>> options = {
+        {tr("System"), QStringLiteral("system")},
+        {QStringLiteral("English"), QStringLiteral("en")},
+        {QStringLiteral("Русский"), QStringLiteral("ru")}
+    };
+    for (const auto& option : options) {
+        auto* action = languages->addAction(option.first);
+        action->setCheckable(true);
+        action->setChecked(current == option.second);
+        languageGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [language = option.second] {
+            QSettings().setValue(QStringLiteral("language"), language);
+        });
+    }
+    minimizeAction_ = view->addAction(tr("Minimize to tray"), this, [this] {
+        if (tray_ && QSystemTrayIcon::isSystemTrayAvailable()) {
+            tray_->show();
+            hide();
+        }
+    });
+    minimizeAction_->setEnabled(false);
+    connect(view, &QMenu::aboutToShow, this, [this] {
+        minimizeAction_->setEnabled(QSystemTrayIcon::isSystemTrayAvailable());
+    });
+}
+
+void ChatWindow::setupTray() {
+    tray_ = new QSystemTrayIcon(windowIcon(), this);
+    tray_->setToolTip(windowTitle());
+    auto* menu = new QMenu(this);
+    const auto restore = [this] {
+        showNormal();
+        raise();
+        activateWindow();
+        tray_->hide();
+    };
+    menu->addAction(tr("Restore TerMess"), this, restore);
+    menu->addAction(tr("Quit"), qApp, &QApplication::quit);
+    tray_->setContextMenu(menu);
+    connect(tray_, &QSystemTrayIcon::activated, this, [restore](QSystemTrayIcon::ActivationReason reason) {
+        if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+            restore();
+        }
+    });
+}
+
+void ChatWindow::setSidebarVisible(bool visible) {
+    sidebarPanel_->setVisible(visible);
+    toggleChats_->setText(visible ? tr("Hide chats") : tr("Show chats"));
+    if (visible) {
+        splitter_->setSizes({235, qMax(185, width() - 235)});
+    }
+}
+
+void ChatWindow::updateLayout() {
+    const bool narrow = width() < 700;
+    if (compact_ != narrow) {
+        compact_ = narrow;
+        setSidebarVisible(!compact_);
+    }
+}
+
+void ChatWindow::resizeEvent(QResizeEvent* event) {
+    QMainWindow::resizeEvent(event);
+    updateLayout();
+}
+
+void ChatWindow::markActiveChatRead() {
+    if (auto chat = chats_.find(activeChat_); chat != chats_.end()) {
+        chat->unread = 0;
+        updateEntry(*chat);
+        runChatRequests();
+    }
+}
+
+void ChatWindow::changeEvent(QEvent* event) {
+    QMainWindow::changeEvent(event);
+    if (signedIn_ && (event->type() == QEvent::ActivationChange || event->type() == QEvent::WindowStateChange)) {
+        QTimer::singleShot(0, this, [this] {
+            if (signedIn_ && isActiveWindow() && isVisible() && !isMinimized()) {
+                markActiveChatRead();
+            }
+        });
+    }
 }
 
 void ChatWindow::startSession() {
@@ -249,6 +416,7 @@ void ChatWindow::endSession(const QString& reason) {
     composer_->clear();
     transcript_->clear();
     pages_->setCurrentIndex(0);
+    disconnectAction_->setEnabled(false);
     loginNotice_->setText(reason);
     connect_->setEnabled(true);
     connect_->setFocus();
@@ -316,6 +484,10 @@ void ChatWindow::chooseChat() {
     } else {
         composer_->clear();
     }
+    if (compact_ && !activeChat_.isEmpty()) {
+        setSidebarVisible(false);
+        composer_->setFocus();
+    }
     renderChat(true);
     refreshControls();
     runChatRequests();
@@ -356,6 +528,21 @@ bool ChatWindow::request(const QByteArray& wire, Request pending) {
     return true;
 }
 
+void ChatWindow::completeSend(qint64 id) {
+    // When sending to oneself, the inbound event may already have added this message.
+    if (!findMessage(id)) {
+        appendMessage(pending_.chat, {id, self_, pending_.body, "SENT"}, false);
+    }
+    auto& draft = chats_[pending_.chat].draft;
+    if (draft == pending_.body) {
+        draft.clear();
+        if (pending_.chat == activeChat_) {
+            composer_->clear();
+        }
+    }
+    finishRequest();
+}
+
 void ChatWindow::finishRequest(const QString& error) {
     requestTimer_.stop();
     pending_ = {};
@@ -377,7 +564,7 @@ void ChatWindow::runChatRequests() {
         request("HISTORY " + chat->name.toLatin1(), {Command::history, activeChat_, {}, 0});
         return;
     }
-    if (!isVisible()) {
+    if (!isVisible() || isMinimized() || !isActiveWindow()) {
         return;
     }
     for (const auto& message : chat->messages) {
@@ -393,7 +580,10 @@ void ChatWindow::refreshControls() {
     const auto chat = chats_.constFind(activeChat_);
     const bool hasChat = chat != chats_.cend();
     const bool idle = signedIn_ && pending_.command == Command::none;
-    chatTitle_->setText(hasChat ? (chat->room ? QStringLiteral("# ") : QString{}) + chat->name : tr("Messages"));
+    const auto title = hasChat ? (chat->room ? QStringLiteral("# ") : QString{}) + chat->name : tr("Messages");
+    chatTitle_->setText(title);
+    chatTitle_->setToolTip(title);
+    disconnectAction_->setEnabled(signedIn_);
     composerBar_->setVisible(hasChat);
     composer_->setEnabled(hasChat);
     send_->setEnabled(idle && hasChat);
@@ -411,7 +601,8 @@ void ChatWindow::appendMessage(const QString& key, Message message, bool incomin
     chat.messages.append(std::move(message));
     if (key == activeChat_) {
         renderChat();
-    } else if (incoming) {
+    }
+    if (incoming && (key != activeChat_ || !isVisible() || isMinimized() || !isActiveWindow())) {
         ++chat.unread;
         updateEntry(chat);
     }
@@ -453,21 +644,8 @@ void ChatWindow::handleState(qint64 id, const QByteArray& status) {
     if (id == 0) {
         return;
     }
-    if (pending_.command == Command::send && !chats_[pending_.chat].room && status == "SENT") {
-        // A self-message can arrive before the send confirmation with the same ID.
-        if (auto* existing = findMessage(id)) {
-            existing->status = status;
-        } else {
-            appendMessage(pending_.chat, {id, self_, pending_.body, status}, false);
-        }
-        auto& draft = chats_[pending_.chat].draft;
-        if (draft == pending_.body) {
-            draft.clear();
-            if (pending_.chat == activeChat_) {
-                composer_->clear();
-            }
-        }
-        finishRequest();
+    if (pending_.command == Command::send && pending_.chat.startsWith(QLatin1Char('@')) && status == "SENT") {
+        completeSend(id);
     } else if (auto* existing = findMessage(id)) {
         existing->status = status;
         renderChat();
@@ -554,15 +732,7 @@ void ChatWindow::handleResponse(const QByteArray& line) {
         delete entry;
         finishRequest();
     } else if (line == "OK POST " + pending_.chat.mid(1).toLatin1() && pending_.command == Command::send) {
-        appendMessage(pending_.chat, {0, self_, pending_.body, "SENT"}, false);
-        auto& draft = chats_[pending_.chat].draft;
-        if (draft == pending_.body) {
-            draft.clear();
-            if (pending_.chat == activeChat_) {
-                composer_->clear();
-            }
-        }
-        finishRequest();
+        completeSend(0);
     }
 }
 
