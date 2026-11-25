@@ -1,0 +1,41 @@
+name: Desktop client
+
+on:
+  push:
+    branches:
+      - main
+      - termess-next
+  pull_request:
+    branches:
+      - main
+      - termess-next
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl-dev libsqlite3-dev
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          cache: true
+      - run: cmake -S . -B build-desktop -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-desktop --config Release --parallel
+      - name: Build existing server
+        if: runner.os != 'Windows'
+        run: |
+          make -j2 build/termess-server
+          echo "TERMESS_TEST_SERVER=$PWD/build/termess-server" >> "$GITHUB_ENV"
+      - run: ctest --test-dir build-desktop -C Release --output-on-failure

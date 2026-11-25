@@ -31,3 +31,12 @@ qt_add_translations(termess-desktop
     TS_FILES desktop/termess_ru.ts
     RESOURCE_PREFIX "/i18n"
 )
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
+    add_executable(termess-desktop-test tests/desktop_test.cpp)
+    target_link_libraries(termess-desktop-test PRIVATE termess-desktop-ui Qt6::Test)
+    add_test(NAME desktop COMMAND termess-desktop-test)
+    set_tests_properties(desktop PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+endif()
