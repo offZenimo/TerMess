@@ -10,7 +10,7 @@ namespace protocol {
 inline constexpr int defaultPort = 5555;
 inline constexpr std::size_t maxLineLength = 1024;
 inline constexpr std::size_t maxNameLength = 24;
-inline constexpr std::size_t maxResponseLength = maxLineLength + maxNameLength;
+inline constexpr std::size_t maxResponseLength = maxLineLength + 128;
 
 inline int parsePort(std::string_view text) {
     int port = 0;
@@ -30,6 +30,10 @@ inline bool isValidName(std::string_view name) {
         }
     }
     return true;
+}
+
+inline bool isValidDeviceKey(std::string_view key) {
+    return key.size() == 64 && key.find_first_not_of("0123456789abcdef") == std::string_view::npos;
 }
 
 inline void trimCarriageReturn(std::string& line) {
