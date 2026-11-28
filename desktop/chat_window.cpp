@@ -93,6 +93,7 @@ QWidget* ChatWindow::buildLogin() {
     auto* page = new QWidget;
     auto* outer = new QGridLayout(page);
     auto* card = new QWidget;
+    card->setMinimumWidth(360);
     card->setMaximumWidth(420);
     outer->addWidget(card, 0, 0, Qt::AlignCenter);
     auto* layout = new QVBoxLayout(card);
@@ -103,12 +104,14 @@ QWidget* ChatWindow::buildLogin() {
 
     auto* form = new QFormLayout;
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     host_ = new QLineEdit(QStringLiteral("127.0.0.1"));
     host_->setObjectName(QStringLiteral("host"));
     port_ = new QSpinBox;
     port_->setObjectName(QStringLiteral("port"));
     port_->setRange(1, 65535);
     port_->setValue(protocol::defaultPort);
+    port_->setButtonSymbols(QAbstractSpinBox::NoButtons);
     nickname_ = new QLineEdit;
     nickname_->setObjectName(QStringLiteral("nickname"));
     nickname_->setMaxLength(protocol::maxNameLength);
@@ -197,6 +200,7 @@ QWidget* ChatWindow::buildChats() {
     composeLayout->addWidget(composer_, 1);
     send_ = new QPushButton(tr("Send"));
     send_->setObjectName(QStringLiteral("sendButton"));
+    send_->setFocusPolicy(Qt::TabFocus);
     send_->setProperty("primary", true);
     composeLayout->addWidget(send_);
     conversationLayout->addWidget(composerBar_);

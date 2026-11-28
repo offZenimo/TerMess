@@ -119,7 +119,8 @@ void DesktopTest::clientShowsSignInErrorAndCanRetry() {
     QVERIFY(transcript->toPlainText().contains(QStringLiteral("hello")));
 
     window.resize(440, 520);
-    QTRY_VERIFY(chats->isHidden() || !chats->isVisible());
+    QTRY_VERIFY(!chats->isVisible());
+    QTRY_VERIFY(transcript->width() >= 400);
     widget<QPushButton>(window, "toggleChats")->click();
     QVERIFY(chats->isVisible());
 }
