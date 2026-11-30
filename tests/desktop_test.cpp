@@ -3,6 +3,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QDir>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -132,6 +133,9 @@ void DesktopTest::chatsWithExistingServer() {
     }
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
+    const auto canonicalDirectory = QDir(directory.path()).canonicalPath();
+    QVERIFY(!canonicalDirectory.isEmpty());
+    const QDir databaseDirectory(canonicalDirectory);
     QTcpServer portPicker;
     QVERIFY(portPicker.listen(QHostAddress::LocalHost, 0));
     const auto port = portPicker.serverPort();
@@ -140,14 +144,14 @@ void DesktopTest::chatsWithExistingServer() {
     QProcess server;
     server.setProcessChannelMode(QProcess::MergedChannels);
     server.start(executable, {QString::number(port), QStringLiteral("127.0.0.1"),
-        QStringLiteral("16"), directory.filePath(QStringLiteral("test.sqlite"))});
+        QStringLiteral("16"), databaseDirectory.filePath(QStringLiteral("test.sqlite"))});
     QVERIFY(server.waitForStarted());
     QByteArray startup;
     auto ready = [&] {
         startup += server.readAll();
         return startup.contains("Listening on");
     };
-    QTRY_VERIFY(ready());
+    QTRY_VERIFY2(ready(), startup.constData());
 
     ChatWindow alice;
     ChatWindow bob;
