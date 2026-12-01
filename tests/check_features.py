@@ -64,6 +64,7 @@ class FeatureTest(unittest.TestCase):
         port = free_port()
         with serve(port), ExitStack() as stack:
             alice, bob, cara = (Peer(stack, port) for _ in range(3))
+            self.assertEqual(alice.exchange("SEND2 bob unauthorized"), "ERR NAME_REQUIRED")
             for peer, name in [(alice, "alice"), (bob, "bob"), (cara, "cara")]:
                 self.assertEqual(peer.exchange(f"NAME {name}"), "OK NAME")
             self.assertEqual(bob.exchange("STATUS away"), "OK STATUS")
