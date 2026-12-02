@@ -22,6 +22,7 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStatusBar>
 #include <QSystemTrayIcon>
 #include <QTextCursor>
 #include <QTextEdit>
@@ -62,6 +63,12 @@ ChatWindow::ChatWindow() {
     pages_->addWidget(buildLogin());
     pages_->addWidget(buildChats());
     setCentralWidget(pages_);
+    networkMode_ = new QLabel;
+    networkMode_->setObjectName(QStringLiteral("networkMode"));
+    networkMode_->setAccessibleName(tr("Network mode"));
+    statusBar()->addPermanentWidget(networkMode_, 1);
+    updateNetworkMode(connection_.mode());
+    connect(&connection_, &ServerConnection::modeChanged, this, &ChatWindow::updateNetworkMode);
     buildMenus();
     setupTray();
     setMinimumSize(420, 400);
@@ -341,6 +348,27 @@ void ChatWindow::setupTray() {
             restore();
         }
     });
+}
+
+void ChatWindow::updateNetworkMode(ServerConnection::Mode mode) {
+    using Mode = ServerConnection::Mode;
+    switch (mode) {
+    case Mode::offline:
+        networkMode_->setText(tr("Disconnected"));
+        break;
+    case Mode::connecting:
+        networkMode_->setText(tr("TCP · Connecting"));
+        break;
+    case Mode::loopback:
+        networkMode_->setText(tr("TCP · This computer"));
+        break;
+    case Mode::lan:
+        networkMode_->setText(tr("TCP · Local network"));
+        break;
+    case Mode::network:
+        networkMode_->setText(tr("TCP · Network"));
+        break;
+    }
 }
 
 void ChatWindow::setSidebarVisible(bool visible) {

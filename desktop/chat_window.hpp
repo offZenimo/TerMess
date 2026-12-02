@@ -61,6 +61,7 @@ private:
     QWidget* buildChats();
     void buildMenus();
     void setupTray();
+    void updateNetworkMode(ServerConnection::Mode mode);
     void setSidebarVisible(bool visible);
     void updateLayout();
     void markActiveChatRead();
@@ -106,6 +107,7 @@ private:
     QLineEdit* key_;
     QPushButton* connect_;
     QLabel* loginNotice_;
+    QLabel* networkMode_;
     QSplitter* splitter_;
     QWidget* sidebarPanel_;
     QListWidget* sidebar_;
