@@ -24,4 +24,4 @@ make
 
 ## 🗺️ Дорожная карта
 
-Актуальный план разработки доступен в [GitHub Projects]([https://github.com](https://github.com/users/offZenimo/projects/1/views/1)).
+Актуальный план разработки доступен в [GitHub Projects](https://github.com/users/offZenimo/projects/1/views/1).
