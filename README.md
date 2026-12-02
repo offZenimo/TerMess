@@ -20,3 +20,8 @@ make
 - Близнюк — frontend и testing
 - Деревяшкин — marketing и backend
 - Курленя — backend
+
+
+## 🗺️ Дорожная карта
+
+Актуальный план разработки доступен в [GitHub Projects]([https://github.com](https://github.com/users/offZenimo/projects/1/views/1)).
