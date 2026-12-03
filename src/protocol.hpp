@@ -11,6 +11,10 @@ inline constexpr int defaultPort = 5555;
 inline constexpr std::size_t maxLineLength = 1024;
 inline constexpr std::size_t maxNameLength = 24;
 inline constexpr std::size_t maxResponseLength = maxLineLength + 128;
+inline constexpr std::size_t maxFileBytes = 5 * 1024 * 1024;
+inline constexpr std::size_t maxFileNameBytes = 180;
+inline constexpr std::size_t maxFileChunkBytes = 720;
+inline constexpr unsigned maxIncomingFiles = 2;
 
 inline int parsePort(std::string_view text) {
     int port = 0;

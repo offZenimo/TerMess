@@ -60,8 +60,12 @@ bool startsWith(std::string_view name, std::string_view prefix) {
 
 }  // namespace
 
+bool Client::canQueue(std::string_view line) const {
+    return line.size() + 1 <= maxPendingBytes - output.size();
+}
+
 bool Client::queue(std::string_view line) {
-    if (line.size() + 1 > maxPendingBytes - output.size()) {
+    if (!canQueue(line)) {
         disconnected = true;
         return false;
     }
@@ -296,6 +300,7 @@ void Chat::group(Client& client, std::string_view command, std::string_view args
         return;
     } else if (command == "LEAVE") {
         client.rooms.erase(membership);
+        stopFileTransfers(client, room);
     } else {
         if (!hasContent(body) || !cleanText(body)) {
             client.queue("ERR INVALID_MESSAGE");
@@ -377,6 +382,11 @@ void Chat::handle(Client& client, std::string_view line) {
             registerClient(client, command, args);
         } else if (client.name.empty()) {
             client.queue("ERR NAME_REQUIRED");
+        } else if (line == "CAPS FILES") {
+            client.fileSupport = true;
+            client.queue("OK CAPS FILES");
+        } else if (command == "FILE") {
+            handleFile(client, args);
         } else if (command == "SEND" || command == "SEND2" || command == "REPLY") {
             sendPrivate(client, command, args);
         } else if (command == "ACK" || command == "READ" || command == "EDIT" || command == "DELETE") {
@@ -403,10 +413,11 @@ void Chat::handle(Client& client, std::string_view line) {
     }
 }
 
-void Chat::leave(const Client& client) {
+void Chat::leave(Client& client) {
     if (client.name.empty()) {
         return;
     }
+    stopFileTransfers(client);
     // Volatile records are tied to both live sessions, even when one has an account.
     recent.erase(std::remove_if(recent.begin(), recent.end(), [&client](const Message& message) {
         return message.sender == client.name || message.recipient == client.name;

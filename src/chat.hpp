@@ -2,11 +2,21 @@
 
 #include "storage.hpp"
 
+#include <chrono>
 #include <deque>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
 #include <vector>
+
+struct FileUpload {
+    std::uint64_t id;
+    std::size_t remaining;
+    std::string room;
+    std::vector<int> recipients;
+    std::chrono::steady_clock::time_point deadline;
+};
 
 struct Client {
     explicit Client(int socket) : fd(socket) {}
@@ -20,8 +30,12 @@ struct Client {
     bool authenticated = false;
     bool closeAfterWrite = false;
     bool disconnected = false;
+    bool fileSupport = false;
+    unsigned incomingFiles = 0;
+    std::optional<FileUpload> upload;
 
     bool queue(std::string_view line);
+    bool canQueue(std::string_view line) const;
     bool active() const { return !disconnected && !closeAfterWrite; }
 };
 
@@ -29,13 +43,16 @@ class Chat {
 public:
     Chat(std::vector<Client>& clients, Storage* storage) : clients(clients), storage(storage) {}
     void handle(Client& client, std::string_view line);
-    void leave(const Client& client);
+    void leave(Client& client);
+    bool hasFileUploads() const;
+    void expireFileUploads();
 
 private:
     std::vector<Client>& clients;
     Storage* storage;
     std::deque<Message> recent;
     std::int64_t nextGuestId = -1;
+    std::uint64_t nextFileId = 1;
 
     Client* findClient(std::string_view name);
     void registerClient(Client& client, std::string_view command, std::string_view args);
@@ -46,5 +63,11 @@ private:
     void group(Client& client, std::string_view command, std::string_view args);
     void profile(Client& client, std::string_view command, std::string_view args);
     void history(Client& client, std::string_view peer);
+    void handleFile(Client& client, std::string_view args);
+    void beginFile(Client& client, std::string_view args);
+    bool relayFile(const FileUpload& upload, std::string_view frame);
+    void releaseFile(Client& sender, bool cancelled);
+    void stopFileTransfers(const Client& client, std::optional<std::string_view> room = {});
+    Client* fileRecipient(int fd);
     Message findMessage(const Client& client, std::int64_t id) const;
 };
