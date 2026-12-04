@@ -1,6 +1,6 @@
 #pragma once
 
-#include <charconv>
+#include "options.hpp"
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -14,11 +14,7 @@ inline constexpr std::size_t maxResponseLength = maxLineLength + maxNameLength;
 
 inline int parsePort(std::string_view text) {
     int port = 0;
-    const auto result = std::from_chars(text.data(), text.data() + text.size(), port);
-    if (result.ec != std::errc{} || result.ptr != text.data() + text.size() ||
-        port < 1 || port > 65535) {
-        return 0;
-    }
+    options::parseInteger(text, port, 1, 65535);
     return port;
 }
 
