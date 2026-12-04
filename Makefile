@@ -16,3 +16,19 @@ build:
 
 clean:
 	rm -rf build
+
+.PHONY: test test-unit test-integration test-load
+
+test: test-unit test-integration
+
+test-unit: build/protocol-test
+	./build/protocol-test
+
+test-integration: all
+	python3 -m unittest discover -s tests -p test_integration.py -v
+
+test-load: all
+	python3 -m unittest discover -s tests -p test_load.py -v
+
+build/protocol-test: tests/protocol_test.cpp $(wildcard src/*.hpp) | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
