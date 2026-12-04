@@ -1,0 +1,241 @@
+#include "storage.hpp"
+
+#include <sqlite3.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+
+namespace {
+
+class Statement {
+public:
+    Statement(sqlite3* db, const char* sql) : db(db) {
+        if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+            throw StorageError(sqlite3_errmsg(db));
+        }
+    }
+
+    ~Statement() { sqlite3_finalize(stmt); }
+    Statement(const Statement&) = delete;
+    Statement& operator=(const Statement&) = delete;
+
+    void bind(int index, std::string_view value) {
+        verify(sqlite3_bind_text(stmt, index, value.empty() ? "" : value.data(),
+                                 static_cast<int>(value.size()), SQLITE_TRANSIENT));
+    }
+
+    void bind(int index, std::int64_t value) {
+        verify(sqlite3_bind_int64(stmt, index, value));
+    }
+
+    bool next() {
+        const int result = sqlite3_step(stmt);
+        if (result == SQLITE_ROW) {
+            return true;
+        }
+        if (result != SQLITE_DONE) {
+            throw StorageError(sqlite3_errmsg(db));
+        }
+        return false;
+    }
+
+    std::string string(int index) const {
+        const auto* value = sqlite3_column_text(stmt, index);
+        if (value == nullptr) {
+            return {};
+        }
+        return {reinterpret_cast<const char*>(value), static_cast<std::size_t>(sqlite3_column_bytes(stmt, index))};
+    }
+
+    std::int64_t integer(int index) const { return sqlite3_column_int64(stmt, index); }
+
+private:
+    sqlite3* db;
+    sqlite3_stmt* stmt = nullptr;
+
+    void verify(int result) const {
+        if (result != SQLITE_OK) {
+            throw StorageError(sqlite3_errmsg(db));
+        }
+    }
+};
+
+void execute(sqlite3* db, const char* sql) {
+    if (sqlite3_exec(db, sql, nullptr, nullptr, nullptr) != SQLITE_OK) {
+        throw StorageError(sqlite3_errmsg(db));
+    }
+}
+
+Message extractMessage(const Statement& row) {
+    return {row.integer(0), row.string(1), row.string(2), row.string(3), row.integer(4),
+            static_cast<int>(row.integer(5)), row.integer(6) != 0};
+}
+
+}  // namespace
+
+Storage::Storage(const char* path) {
+    struct stat properties{};
+    if (lstat(path, &properties) == 0) {
+        if (!S_ISREG(properties.st_mode) || properties.st_uid != geteuid() ||
+            (properties.st_mode & (S_IRWXG | S_IRWXO)) != 0) {
+            throw StorageError("Database must be a regular file owned by the current user with private permissions");
+        }
+    } else if (errno != ENOENT) {
+        throw StorageError("Could not check database file permissions");
+    }
+
+    const std::string lockPath = std::string(path) + ".lock";
+    lockFile = open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
+    if (lockFile == -1) {
+        throw StorageError("Could not open database lock");
+    }
+    try {
+        struct stat lockProperties{};
+        if (fstat(lockFile, &lockProperties) != 0 || !S_ISREG(lockProperties.st_mode) ||
+            lockProperties.st_uid != geteuid() || (lockProperties.st_mode & (S_IRWXG | S_IRWXO)) != 0) {
+            throw StorageError("Database lock must be a private regular file owned by the current user");
+        }
+        if (flock(lockFile, LOCK_EX | LOCK_NB) != 0) {
+            throw StorageError("Could not lock database; it may already be in use by another server");
+        }
+        if (sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOFOLLOW,
+                            nullptr) != SQLITE_OK) {
+            throw StorageError(db == nullptr ? "Could not open database" : sqlite3_errmsg(db));
+        }
+        sqlite3_busy_timeout(db, 100);
+        execute(db, "PRAGMA foreign_keys=ON");
+        Statement version(db, "PRAGMA user_version");
+        if (!version.next() || version.integer(0) > 1) {
+            throw StorageError("Unsupported database schema");
+        }
+        if (version.integer(0) == 0) {
+            execute(db, R"SQL(
+BEGIN;
+CREATE TABLE IF NOT EXISTS accounts (
+    username TEXT PRIMARY KEY NOT NULL,
+    token TEXT NOT NULL,
+    display_name TEXT NOT NULL DEFAULT '',
+    bio TEXT NOT NULL DEFAULT '',
+    avatar TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY,
+    sender TEXT NOT NULL REFERENCES accounts(username),
+    recipient TEXT NOT NULL REFERENCES accounts(username),
+    body TEXT NOT NULL,
+    reply_to INTEGER NOT NULL DEFAULT 0,
+    status INTEGER NOT NULL DEFAULT 0 CHECK(status BETWEEN 0 AND 2),
+    deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0, 1))
+);
+CREATE INDEX IF NOT EXISTS messages_conversation ON messages(sender, recipient, id);
+PRAGMA user_version=1;
+COMMIT;
+)SQL");
+        }
+    } catch (...) {
+        sqlite3_close(db);
+        close(lockFile);
+        throw;
+    }
+}
+
+Storage::~Storage() {
+    sqlite3_close(db);
+    close(lockFile);
+}
+
+bool Storage::authenticate(std::string_view username, std::string_view token) {
+    Statement query(db, "SELECT token FROM accounts WHERE username=?");
+    query.bind(1, username);
+    if (query.next()) {
+        const auto saved = query.string(0);
+        if (saved.size() != token.size()) {
+            return false;
+        }
+        unsigned difference = 0;
+        for (std::size_t index = 0; index < token.size(); ++index) {
+            difference |= static_cast<unsigned char>(saved[index] ^ token[index]);
+        }
+        return difference == 0;
+    }
+    Statement insert(db, "INSERT OR IGNORE INTO accounts(username, token) VALUES(?, ?)");
+    insert.bind(1, username);
+    insert.bind(2, token);
+    insert.next();
+    return sqlite3_changes(db) == 1;
+}
+
+Profile Storage::profile(std::string_view username) const {
+    Statement query(db, "SELECT username, display_name, bio, avatar FROM accounts WHERE username=?");
+    query.bind(1, username);
+    return query.next() ? Profile{query.string(0), query.string(1), query.string(2), query.string(3)} : Profile{};
+}
+
+void Storage::updateProfile(const Profile& profile) {
+    Statement query(db, "UPDATE accounts SET display_name=?, bio=?, avatar=? WHERE username=?");
+    query.bind(1, profile.displayName);
+    query.bind(2, profile.bio);
+    query.bind(3, profile.avatar);
+    query.bind(4, profile.username);
+    query.next();
+}
+
+std::vector<std::string> Storage::findProfiles(std::string_view prefix) const {
+    Statement query(db, R"SQL(
+SELECT username FROM accounts
+WHERE substr(lower(username), 1, length(?1))=lower(?1)
+   OR substr(lower(display_name), 1, length(?1))=lower(?1)
+ORDER BY username LIMIT 20
+)SQL");
+    query.bind(1, prefix);
+    std::vector<std::string> results;
+    while (query.next()) {
+        results.push_back(query.string(0));
+    }
+    return results;
+}
+
+void Storage::insert(Message& message) {
+    Statement query(db, "INSERT INTO messages(sender, recipient, body, reply_to) VALUES(?, ?, ?, ?)");
+    query.bind(1, message.sender);
+    query.bind(2, message.recipient);
+    query.bind(3, message.body);
+    query.bind(4, message.replyTo);
+    query.next();
+    message.id = sqlite3_last_insert_rowid(db);
+}
+
+Message Storage::findMessage(std::int64_t id) const {
+    Statement query(db, "SELECT id, sender, recipient, body, reply_to, status, deleted FROM messages WHERE id=?");
+    query.bind(1, id);
+    return query.next() ? extractMessage(query) : Message{};
+}
+
+void Storage::update(const Message& message) {
+    Statement query(db, "UPDATE messages SET body=?, status=?, deleted=? WHERE id=?");
+    query.bind(1, message.body);
+    query.bind(2, message.status);
+    query.bind(3, static_cast<int>(message.deleted));
+    query.bind(4, message.id);
+    query.next();
+}
+
+std::vector<Message> Storage::history(std::string_view user, std::string_view peer) const {
+    Statement query(db, R"SQL(
+SELECT id, sender, recipient, body, reply_to, status, deleted FROM messages
+WHERE (sender=?1 AND recipient=?2) OR (sender=?2 AND recipient=?1)
+ORDER BY id DESC LIMIT 20
+)SQL");
+    query.bind(1, user);
+    query.bind(2, peer);
+    std::vector<Message> result;
+    while (query.next()) {
+        result.push_back(extractMessage(query));
+    }
+    std::reverse(result.begin(), result.end());
+    return result;
+}
