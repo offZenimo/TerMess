@@ -18,5 +18,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install SQLite headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-dev
       - run: make -j2 test
       - run: make test-load
+      - name: Check optional messaging features
+        run: |
+          if [ -f tests/check_features.py ]; then
+            python3 tests/check_features.py -v
+          fi
