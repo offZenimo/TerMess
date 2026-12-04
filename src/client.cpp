@@ -1,11 +1,12 @@
 #include "protocol.hpp"
+#include "transport.hpp"
 
-#include <arpa/inet.h>
 #include <poll.h>
-#include <sys/socket.h>
 #include <unistd.h>
 
 #include <cerrno>
+#include <chrono>
+#include <thread>
 #include <csignal>
 #include <cstdio>
 #include <iostream>
@@ -13,11 +14,11 @@
 
 namespace {
 
-bool sendLine(int fd, std::string line) {
+bool sendLine(const Transport& transport, std::string line) {
     line.push_back('\n');
     std::string_view remaining = line;
     while (!remaining.empty()) {
-        const auto sent = send(fd, remaining.data(), remaining.size(), 0);
+        const auto sent = transport.transmit(remaining.data(), remaining.size());
         if (sent < 0 && errno == EINTR) {
             continue;
         }
@@ -32,48 +33,63 @@ bool sendLine(int fd, std::string line) {
 
 class Session {
 public:
-    Session(int fd, std::string_view name) : fd(fd), name(name) {}
+    explicit Session(std::string_view name) : name(name) {}
 
-    int run() {
-        if (!sendLine(fd, "NAME " + name)) {
-            return 1;
+    enum class Result { finished, disconnected, failed };
+
+    Result run(const Transport& connection) {
+        transport = &connection;
+        registered = false;
+        responses.clear();
+        if (!sendLine(connection, "NAME " + name)) {
+            return Result::disconnected;
         }
         while (!finished) {
-            pollfd watched[] = {{fd, POLLIN, 0}, {registered && !quitting ? STDIN_FILENO : -1, POLLIN, 0}};
-            if (poll(watched, 2, -1) == -1) {
+            pollfd watched[] = {{connection.descriptor(), POLLIN, 0}, {registered && !quitting ? STDIN_FILENO : -1, POLLIN, 0}};
+            const int ready = poll(watched, 2, registered && !quitting ? -1 : 3000);
+            if (ready == 0) {
+                std::cerr << "Server did not respond.\n";
+                return Result::disconnected;
+            }
+            if (ready == -1) {
                 if (errno == EINTR) {
                     continue;
                 }
                 std::perror("poll");
-                return 1;
+                return Result::failed;
             }
             if (watched[0].revents & (POLLERR | POLLNVAL)) {
-                std::cerr << "Connection lost.\n";
-                return 1;
+                return Result::disconnected;
             }
             if ((watched[0].revents & (POLLIN | POLLHUP)) && !readServer()) {
-                return 1;
+                return rejected ? Result::failed : Result::disconnected;
             }
             if (!finished && (watched[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) && !readInput()) {
-                return 1;
+                return inputFailed ? Result::failed : Result::disconnected;
             }
         }
-        return 0;
+        return Result::finished;
     }
 
+    bool canReconnect() const { return connectedOnce && !quitting; }
+    bool confirmed() const { return registered; }
+
 private:
-    const int fd;
+    const Transport* transport = nullptr;
     const std::string name;
     std::string input;
     std::string responses;
     bool registered = false;
+    bool connectedOnce = false;
+    bool rejected = false;
+    bool inputFailed = false;
     bool skippingLongLine = false;
     bool quitting = false;
     bool finished = false;
 
     bool readServer() {
         char buffer[4096];
-        const auto received = recv(fd, buffer, sizeof(buffer), 0);
+        const auto received = transport->receive(buffer, sizeof(buffer));
         if (received < 0 && errno == EINTR) {
             return true;
         }
@@ -91,10 +107,12 @@ private:
             responses.erase(0, newline + 1);
             if (!registered) {
                 if (line != "OK NAME") {
+                    rejected = true;
                     std::cerr << "Could not set nickname: " << line << '\n';
                     return false;
                 }
                 registered = true;
+                connectedOnce = true;
                 std::cout << "Connected as " << name << ". Use /msg <name> <message> or /quit." << std::endl;
             } else if (line == "BYE") {
                 finished = true;
@@ -120,7 +138,7 @@ private:
 
     bool requestQuit() {
         quitting = true;
-        return sendLine(fd, "QUIT");
+        return sendLine(*transport, "QUIT");
     }
 
     bool handleInput() {
@@ -128,7 +146,7 @@ private:
             return requestQuit();
         }
         if (input.compare(0, 5, "/msg ") == 0) {
-            return sendLine(fd, "SEND " + input.substr(5));
+            return sendLine(*transport, "SEND " + input.substr(5));
         }
         if (!input.empty()) {
             std::cerr << "Use /msg <name> <message> or /quit.\n";
@@ -143,24 +161,25 @@ private:
             if (errno == EINTR) {
                 return true;
             }
+            inputFailed = true;
             std::perror("Could not read terminal input");
             return false;
         }
         if (received == 0) {
-            if (!skippingLongLine && !finishInputLine()) {
-                return false;
-            }
-            return quitting || requestQuit();
+            const bool sent = skippingLongLine || finishInputLine();
+            input.clear();
+            return sent && (quitting || requestQuit());
         }
 
         for (ssize_t index = 0; index < received && !quitting; ++index) {
             const char character = buffer[index];
             if (character == '\n') {
-                if (!skippingLongLine && !finishInputLine()) {
-                    return false;
-                }
+                const bool sent = skippingLongLine || finishInputLine();
                 input.clear();
                 skippingLongLine = false;
+                if (!sent) {
+                    return false;
+                }
             } else if (!skippingLongLine) {
                 input.push_back(character);
                 if (input.size() > protocol::maxLineLength + 1) {
@@ -185,33 +204,46 @@ private:
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    if (argc != 2 && argc != 3) {
-        std::cerr << "Usage: termess-client <nickname> [port]\n";
+    if (argc < 2 || argc > 4) {
+        std::cerr << "Usage: termess-client <nickname> [port [server-ipv4]]\n";
         return 1;
     }
-    const int port = argc == 3 ? protocol::parsePort(argv[2]) : protocol::defaultPort;
-    if (port == 0 || !protocol::isValidName(argv[1])) {
-        std::cerr << "Use a nickname with 1–24 letters (A–Z), digits, or underscores and a port from 1 to 65535.\n";
+    const int port = argc > 2 ? protocol::parsePort(argv[2]) : protocol::defaultPort;
+    const char* host = argc > 3 ? argv[3] : "127.0.0.1";
+    sockaddr_in address{};
+    if (port == 0 || !protocol::isValidName(argv[1]) || !options::parseAddress(host, port, address)) {
+        std::cerr << "Use a nickname with 1–24 letters (A–Z), digits, or underscores, a port "
+                     "from 1 to 65535, and a numeric IPv4 address.\n";
         return 1;
     }
 
     std::signal(SIGPIPE, SIG_IGN);
-    const int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd == -1) {
-        std::perror("socket");
-        return 1;
+    Session session(argv[1]);
+    constexpr int maxRetries = 5;
+    for (int attempts = 0; attempts <= maxRetries; ++attempts) {
+        if (attempts != 0) {
+            std::cerr << "Reconnecting (" << attempts << '/' << maxRetries << ")...\n";
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+        }
+        const TcpTransport connection(address);
+        if (connection.descriptor() == -1) {
+            if (attempts == 0) {
+                std::perror("Could not connect to server");
+                return 1;
+            }
+            continue;
+        }
+        const auto result = session.run(connection);
+        if (result == Session::Result::finished) {
+            return 0;
+        }
+        if (result == Session::Result::failed || !session.canReconnect()) {
+            return 1;
+        }
+        if (session.confirmed()) {
+            attempts = 0;
+        }
     }
-
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(port);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == -1) {
-        std::perror("Could not connect to server");
-        close(fd);
-        return 1;
-    }
-    const int status = Session(fd, argv[1]).run();
-    close(fd);
-    return status;
+    std::cerr << "Could not restore the connection.\n";
+    return 1;
 }
