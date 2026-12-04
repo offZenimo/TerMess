@@ -375,10 +375,10 @@ void Chat::handle(Client& client, std::string_view line) {
             client.closeAfterWrite = true;
         } else if (command == "AUTH" || (command == "NAME" && line != "NAME")) {
             registerClient(client, command, args);
-        } else if (command == "SEND" || command == "SEND2" || command == "REPLY") {
-            sendPrivate(client, command, args);
         } else if (client.name.empty()) {
             client.queue("ERR NAME_REQUIRED");
+        } else if (command == "SEND" || command == "SEND2" || command == "REPLY") {
+            sendPrivate(client, command, args);
         } else if (command == "ACK" || command == "READ" || command == "EDIT" || command == "DELETE") {
             changeMessage(client, command, args);
         } else if (command == "STATUS") {
