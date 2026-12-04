@@ -1,4 +1,3 @@
-import os
 import pathlib
 import socket
 import subprocess
@@ -17,13 +16,12 @@ def free_port():
 
 
 class Server:
-    def __init__(self, case, port=None, args=(), env=None):
+    def __init__(self, case, port=None):
         self.port = free_port() if port is None else port
         self.process = subprocess.Popen(
-            [BIN / "termess-server", str(self.port), *args],
+            [BIN / "termess-server", str(self.port)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            env=os.environ.copy() | (env or {}),
         )
         case.addCleanup(self.stop)
         deadline = time.monotonic() + TIMEOUT
