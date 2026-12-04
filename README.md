@@ -31,13 +31,13 @@ make -j2
 
 ## Аккаунты и история
 
-Запустите сервер на `127.0.0.1` с файлом базы. Для каждого аккаунта создайте отдельный ключ.
+Запустите сервер на `127.0.0.1` с файлом базы. При первом запуске создайте отдельный ключ для каждого аккаунта. Последующие запуски используют эти файлы.
 
 ```bash
 umask 077
 mkdir -p termess-data
-openssl rand -hex 32 > termess-data/alice.key
-openssl rand -hex 32 > termess-data/bob.key
+(set -C; openssl rand -hex 32 > termess-data/alice.key)
+(set -C; openssl rand -hex 32 > termess-data/bob.key)
 ./build/termess-server 5555 127.0.0.1 64 termess-data/messages.db
 ```
 
