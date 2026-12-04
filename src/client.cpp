@@ -1,15 +1,21 @@
 #include "protocol.hpp"
 #include "transport.hpp"
 
+#include <fcntl.h>
 #include <poll.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <thread>
+#include <utility>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -31,9 +37,47 @@ bool sendLine(const Transport& transport, std::string line) {
     return true;
 }
 
+std::string readDeviceKey(const char* path) {
+    const int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd == -1) {
+        return {};
+    }
+    struct stat properties{};
+    char bytes[66];
+    std::size_t count = 0;
+    if (fstat(fd, &properties) == 0 && S_ISREG(properties.st_mode) && properties.st_uid == geteuid() &&
+        (properties.st_mode & (S_IRWXG | S_IRWXO)) == 0) {
+        while (count < sizeof(bytes)) {
+            const auto received = read(fd, bytes + count, sizeof(bytes) - count);
+            if (received == -1 && errno == EINTR) {
+                continue;
+            }
+            if (received <= 0) {
+                if (received == -1) {
+                    count = 0;
+                }
+                break;
+            }
+            count += static_cast<std::size_t>(received);
+        }
+    }
+    close(fd);
+    if (count == 65 && bytes[64] == '\n') {
+        --count;
+    }
+    return {bytes, count};
+}
+
+constexpr std::string_view help =
+    "/msg <user> <text>  /send <user> <text>  /reply <user> <id> <text>\n"
+    "/edit <id> <text>  /delete <id>  /read <id>  /history <user>\n"
+    "/join <room>  /leave <room>  /post <room> <text>\n"
+    "/status <online|away|busy>  /who <user>  /find <prefix>\n"
+    "/profile [user]  /setprofile <display|bio|avatar> [value]  /quit";
+
 class Session {
 public:
-    explicit Session(std::string_view name) : name(name) {}
+    Session(std::string_view name, std::string_view key) : name(name), key(key) {}
 
     enum class Result { finished, disconnected, failed };
 
@@ -41,7 +85,8 @@ public:
         transport = &connection;
         registered = false;
         responses.clear();
-        if (!sendLine(connection, "NAME " + name)) {
+        const auto login = key.empty() ? "NAME " + name : "AUTH " + name + " " + key;
+        if (!sendLine(connection, login)) {
             return Result::disconnected;
         }
         while (!finished) {
@@ -77,6 +122,7 @@ public:
 private:
     const Transport* transport = nullptr;
     const std::string name;
+    const std::string key;
     std::string input;
     std::string responses;
     bool registered = false;
@@ -113,7 +159,7 @@ private:
                 }
                 registered = true;
                 connectedOnce = true;
-                std::cout << "Connected as " << name << ". Use /msg <name> <message> or /quit." << std::endl;
+                std::cout << "Connected as " << name << ". Use /help for commands." << std::endl;
             } else if (line == "BYE") {
                 finished = true;
                 return true;
@@ -125,13 +171,47 @@ private:
                 }
             } else if (line == "OK SEND") {
                 std::cout << "Sent." << std::endl;
-            } else {
-                std::cerr << line << '\n';
+            } else if (!showEvent(line)) {
+                return false;
             }
         }
         if (responses.size() > protocol::maxResponseLength) {
             std::cerr << "Server response is too long.\n";
             return false;
+        }
+        return true;
+    }
+
+    bool showEvent(const std::string& line) {
+        if (line.compare(0, 5, "MSG2 ") == 0) {
+            std::istringstream fields(line.substr(5));
+            std::string id, sender, reply, body;
+            if (fields >> id >> sender >> reply && std::getline(fields, body)) {
+                std::cout << '[' << id << "] " << sender;
+                if (reply != "0") {
+                    std::cout << " (reply to " << reply << ')';
+                }
+                std::cout << ':' << body << std::endl;
+                return quitting || sendLine(*transport, "ACK " + id);
+            }
+        } else if (line.compare(0, 8, "HISTORY ") == 0) {
+            std::cout << line << std::endl;
+            std::istringstream fields(line.substr(8));
+            std::string id, from, to, reply, status, marker;
+            if (fields >> id >> from >> to >> reply >> status >> marker &&
+                to == name && status == "SENT" && marker == "BODY") {
+                return quitting || sendLine(*transport, "ACK " + id);
+            }
+        } else if (line.compare(0, 5, "ROOM ") == 0) {
+            std::istringstream fields(line.substr(5));
+            std::string room, sender, body;
+            if (fields >> room >> sender && std::getline(fields, body)) {
+                std::cout << '[' << room << "] " << sender << ':' << body << std::endl;
+            }
+        } else if (line.compare(0, 4, "ERR ") == 0) {
+            std::cerr << line << '\n';
+        } else {
+            std::cout << line << std::endl;
         }
         return true;
     }
@@ -145,11 +225,36 @@ private:
         if (input == "/quit") {
             return requestQuit();
         }
-        if (input.compare(0, 5, "/msg ") == 0) {
-            return sendLine(*transport, "SEND " + input.substr(5));
+        if (input == "/help") {
+            std::cout << help << std::endl;
+            return true;
+        }
+
+        static constexpr std::pair<std::string_view, std::string_view> commands[] = {
+            {"/msg", "SEND"}, {"/send", "SEND2"}, {"/reply", "REPLY"},
+            {"/edit", "EDIT"}, {"/delete", "DELETE"}, {"/read", "READ"},
+            {"/history", "HISTORY"}, {"/join", "JOIN"}, {"/leave", "LEAVE"},
+            {"/post", "POST"}, {"/status", "STATUS"}, {"/who", "WHO"},
+            {"/find", "FIND"}, {"/profile", "PROFILE"}, {"/setprofile", "SETPROFILE"}
+        };
+
+        const auto separator = input.find(' ');
+        const std::string_view command(input.data(), std::min(separator, input.size()));
+        for (const auto& [alias, wireCommand] : commands) {
+            if (command == alias) {
+                std::string line(wireCommand);
+                if (separator != std::string::npos) {
+                    line.append(input, separator, std::string::npos);
+                }
+                if (line.size() > protocol::maxLineLength) {
+                    std::cerr << "Command is too long.\n";
+                    return true;
+                }
+                return sendLine(*transport, std::move(line));
+            }
         }
         if (!input.empty()) {
-            std::cerr << "Use /msg <name> <message> or /quit.\n";
+            std::cerr << "Unknown command. Use /help.\n";
         }
         return true;
     }
@@ -217,8 +322,21 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    std::string key;
+    if (const char* path = std::getenv("TERMESS_DEVICE_KEY_FILE"); path != nullptr) {
+        if (ntohl(address.sin_addr.s_addr) != INADDR_LOOPBACK) {
+            std::cerr << "Account login requires 127.0.0.1. Use a trusted local tunnel for a remote server.\n";
+            return 1;
+        }
+        key = readDeviceKey(path);
+        if (!protocol::isValidDeviceKey(key)) {
+            std::cerr << "Device key must be 64 lowercase hex characters in a private file you own.\n";
+            return 1;
+        }
+    }
+
     std::signal(SIGPIPE, SIG_IGN);
-    Session session(argv[1]);
+    Session session(argv[1], key);
     constexpr int maxRetries = 5;
     for (int attempts = 0; attempts <= maxRetries; ++attempts) {
         if (attempts != 0) {
