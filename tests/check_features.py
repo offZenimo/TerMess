@@ -1,0 +1,206 @@
+import os
+import pathlib
+import select
+import socket
+import subprocess
+import tempfile
+import unittest
+from contextlib import ExitStack, contextmanager
+
+BIN = pathlib.Path(__file__).resolve().parents[1] / "build"
+HOST = "127.0.0.1"
+TIMEOUT = 6
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind((HOST, 0))
+        return sock.getsockname()[1]
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=TIMEOUT)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=TIMEOUT)
+
+
+@contextmanager
+def serve(port, *args):
+    with subprocess.Popen(
+        [BIN / "termess-server", str(port), *map(str, args)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    ) as process:
+        try:
+            assert select.select([process.stdout], [], [], TIMEOUT)[0], "Server did not start"
+            assert process.stdout.readline().startswith(b"Listening on "), "Server failed to start"
+            yield process
+        finally:
+            stop(process)
+
+
+class Peer:
+    def __init__(self, stack, port):
+        self.socket = stack.enter_context(socket.create_connection((HOST, port), timeout=TIMEOUT))
+        self.stream = stack.enter_context(self.socket.makefile("rb"))
+
+    def send(self, command):
+        self.socket.sendall((command + "\n").encode())
+
+    def line(self):
+        return self.stream.readline().decode().removesuffix("\n")
+
+    def exchange(self, command):
+        self.send(command)
+        return self.line()
+
+
+class FeatureTest(unittest.TestCase):
+    def test_guest_receipts_group_presence_and_reply_authorization(self):
+        port = free_port()
+        with serve(port), ExitStack() as stack:
+            alice, bob, cara = (Peer(stack, port) for _ in range(3))
+            self.assertEqual(alice.exchange("SEND2 bob unauthorized"), "ERR NAME_REQUIRED")
+            for peer, name in [(alice, "alice"), (bob, "bob"), (cara, "cara")]:
+                self.assertEqual(peer.exchange(f"NAME {name}"), "OK NAME")
+            self.assertEqual(bob.exchange("STATUS away"), "OK STATUS")
+            self.assertEqual(alice.exchange("FIND B"), "USER bob away")
+            self.assertEqual(alice.line(), "OK FIND")
+            self.assertEqual(alice.exchange("WHO missing"), "USER missing offline")
+
+            self.assertEqual(bob.exchange("POST team hello"), "ERR NOT_IN_ROOM")
+            self.assertEqual(alice.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(bob.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(alice.exchange("POST team привет"), "OK POST team")
+            self.assertEqual(bob.line(), "ROOM team alice привет")
+            self.assertEqual(bob.exchange("LEAVE team"), "OK LEAVE team")
+            self.assertEqual(cara.exchange("WHO alice"), "USER alice online")
+
+            self.assertEqual(alice.exchange("SEND2 bob hello"), "STATE -1 SENT")
+            self.assertEqual(bob.line(), "MSG2 -1 alice 0 hello")
+            self.assertEqual(cara.exchange("READ -1"), "ERR MESSAGE_NOT_FOUND")
+            bob.send("ACK -1\nACK -1")
+            self.assertEqual(alice.line(), "STATE -1 DELIVERED")
+            self.assertEqual(bob.exchange("READ -1"), "OK READ -1")
+            self.assertEqual(alice.line(), "STATE -1 READ")
+            self.assertEqual(cara.exchange("REPLY bob -1 peek"), "ERR MESSAGE_NOT_FOUND")
+            self.assertEqual(bob.exchange("REPLY alice -1 reply"), "STATE -2 SENT")
+            self.assertEqual(alice.line(), "MSG2 -2 bob -1 reply")
+            self.assertEqual(bob.exchange("EDIT -1 blocked"), "ERR MESSAGE_NOT_FOUND")
+            self.assertEqual(alice.exchange("EDIT -1 updated"), "OK EDIT -1")
+            self.assertEqual(bob.line(), "EDITED -1 updated")
+            self.assertEqual(alice.exchange("DELETE -1"), "OK DELETE -1")
+            self.assertEqual(bob.line(), "DELETED -1")
+            self.assertEqual(alice.exchange("REPLY bob -1 deleted"), "ERR MESSAGE_NOT_FOUND")
+
+    def test_account_profiles_history_and_owner_checks_survive_restart(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as directory:
+            database = pathlib.Path(directory) / "messages.db"
+            with serve(port, HOST, 64, database), ExitStack() as stack:
+                alice, bob, guest = (Peer(stack, port) for _ in range(3))
+                self.assertEqual(alice.exchange("AUTH alice " + "a" * 64), "OK NAME")
+                self.assertEqual(bob.exchange("AUTH bob " + "b" * 64), "OK NAME")
+                self.assertEqual(guest.exchange("NAME guest"), "OK NAME")
+                self.assertEqual(guest.exchange("HISTORY alice"), "ERR AUTH_REQUIRED")
+                self.assertEqual(bob.exchange("SETPROFILE display Robert"), "OK SETPROFILE")
+                self.assertEqual(bob.exchange("SETPROFILE bio Building TerMess"), "OK SETPROFILE")
+                self.assertEqual(bob.exchange("SETPROFILE avatar https://example.test/avatar.png"), "OK SETPROFILE")
+                self.assertEqual(alice.exchange("FIND rob"), "USER bob online")
+                self.assertEqual(alice.line(), "OK FIND")
+                self.assertEqual(bob.exchange("QUIT"), "BYE")
+                self.assertEqual(bob.line(), "")
+                self.assertEqual(alice.exchange("SEND bob persisted"), "STATE 1 SENT")
+
+            self.assertEqual(database.stat().st_mode & 0o777, 0o600)
+            with serve(port, HOST, 64, database), ExitStack() as stack:
+                bob, alice, attacker = (Peer(stack, port) for _ in range(3))
+                self.assertEqual(attacker.exchange("NAME bob"), "ERR AUTH_REQUIRED")
+                self.assertEqual(attacker.exchange("AUTH bob " + "c" * 64), "ERR AUTH_FAILED")
+                self.assertEqual(bob.exchange("AUTH bob " + "b" * 64), "OK NAME")
+                self.assertEqual(alice.exchange("AUTH alice " + "a" * 64), "OK NAME")
+                self.assertEqual(alice.exchange("PROFILE bob"),
+                                 "PROFILE bob\tRobert\tBuilding TerMess\thttps://example.test/avatar.png")
+                self.assertEqual(bob.exchange("HISTORY alice"), "HISTORY 1 alice bob 0 SENT BODY persisted")
+                self.assertEqual(bob.line(), "OK HISTORY")
+                self.assertEqual(alice.exchange("READ 1"), "ERR MESSAGE_NOT_FOUND")
+                bob.send("ACK 1")
+                self.assertEqual(alice.line(), "STATE 1 DELIVERED")
+                self.assertEqual(bob.exchange("READ 1"), "OK READ 1")
+                self.assertEqual(alice.line(), "STATE 1 READ")
+                self.assertEqual(bob.exchange("HISTORY bob"), "OK HISTORY")
+                self.assertEqual(alice.exchange("DELETE 1"), "OK DELETE 1")
+                self.assertEqual(bob.line(), "DELETED 1")
+                self.assertEqual(bob.exchange("HISTORY alice"), "HISTORY 1 alice bob 0 READ DELETED")
+                self.assertEqual(bob.line(), "OK HISTORY")
+
+    def test_terminal_reconnects_after_server_restart(self):
+        port = free_port()
+        with ExitStack() as stack:
+            server = stack.enter_context(serve(port))
+            client = stack.enter_context(subprocess.Popen(
+                [BIN / "termess-client", "alice", str(port), HOST],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            ))
+            stack.callback(stop, client)
+            self.assertTrue(select.select([client.stdout], [], [], TIMEOUT)[0])
+            self.assertIn(b"Connected as alice.", client.stdout.readline())
+            stop(server)
+            stack.enter_context(serve(port))
+            self.assertTrue(select.select([client.stdout], [], [], TIMEOUT)[0])
+            self.assertIn(b"Connected as alice.", client.stdout.readline())
+            output, error = client.communicate(b"/quit\n", timeout=TIMEOUT)
+            self.assertEqual(client.returncode, 0, (output, error))
+            self.assertIn(b"Reconnecting", error)
+
+    def test_command_line_connection_limit_and_rejection_of_lan_accounts(self):
+        port = free_port()
+        with serve(port, HOST, 1), ExitStack() as stack:
+            first = Peer(stack, port)
+            self.assertEqual(first.exchange("NAME a"), "OK NAME")
+            refused = Peer(stack, port)
+            self.assertEqual(refused.line(), "")
+            self.assertEqual(first.exchange("QUIT"), "BYE")
+            self.assertEqual(first.line(), "")
+            retry = Peer(stack, port)
+            self.assertEqual(retry.exchange("NAME b"), "OK NAME")
+
+        result = subprocess.run(
+            [BIN / "termess-server", str(port), "0.0.0.0", "16", "unused.db"],
+            capture_output=True, timeout=TIMEOUT,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"requires a 127.0.0.1", result.stderr)
+
+    def test_terminal_device_key_and_delivery_receipt(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as directory, serve(
+            port, HOST, 16, pathlib.Path(directory) / "messages.db"
+        ), ExitStack() as stack:
+            key = pathlib.Path(directory) / "bob.key"
+            key.write_text("b" * 64 + "\n")
+            key.chmod(0o600)
+            alice = Peer(stack, port)
+            self.assertEqual(alice.exchange("AUTH alice " + "a" * 64), "OK NAME")
+            client = stack.enter_context(subprocess.Popen(
+                [BIN / "termess-client", "bob", str(port)],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env=os.environ.copy() | {"TERMESS_DEVICE_KEY_FILE": str(key)},
+            ))
+            stack.callback(stop, client)
+            self.assertTrue(select.select([client.stdout], [], [], TIMEOUT)[0])
+            self.assertIn(b"Connected as bob.", client.stdout.readline())
+            self.assertEqual(alice.exchange("SEND2 bob test"), "STATE 1 SENT")
+            self.assertEqual(alice.line(), "STATE 1 DELIVERED")
+            output, error = client.communicate(b"/read 1\n/quit\n", timeout=TIMEOUT)
+            self.assertEqual(client.returncode, 0, error)
+            self.assertIn(b"[1] alice: test", output)
+            self.assertEqual(alice.line(), "STATE 1 READ")
+
+
+if __name__ == "__main__":
+    unittest.main()

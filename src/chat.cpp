@@ -1,0 +1,415 @@
+#include "chat.hpp"
+#include "protocol.hpp"
+
+#include <algorithm>
+#include <iostream>
+#include <limits>
+#include <utility>
+
+namespace {
+
+constexpr std::size_t maxPendingBytes = 64 * 1024;
+constexpr std::size_t maxRecentMessages = 1024;
+constexpr std::size_t maxRoomsPerClient = 16;
+
+std::pair<std::string_view, std::string_view> split(std::string_view input) {
+    const auto space = input.find(' ');
+    if (space == std::string_view::npos) {
+        return {input, {}};
+    }
+    return {input.substr(0, space), input.substr(space + 1)};
+}
+
+bool cleanText(std::string_view input) {
+    return std::none_of(input.begin(), input.end(), [](unsigned char ch) {
+        return ch < 0x20 || ch == 0x7f;
+    });
+}
+
+bool hasContent(std::string_view input) {
+    return input.find_first_not_of(' ') != std::string_view::npos;
+}
+
+bool parseId(std::string_view text, std::int64_t& id) {
+    using Int = std::int64_t;
+    return options::parseInteger(text, id, std::numeric_limits<Int>::min(), std::numeric_limits<Int>::max()) &&
+           id != 0;
+}
+
+bool samePair(const Message& message, std::string_view a, std::string_view b) {
+    return (message.sender == a && message.recipient == b) || (message.sender == b && message.recipient == a);
+}
+
+std::string statusName(int status) {
+    if (status == 2) {
+        return "READ";
+    }
+    return status == 1 ? "DELIVERED" : "SENT";
+}
+
+std::string messageLine(const Message& message) {
+    return std::to_string(message.id) + " " + message.sender + " " + std::to_string(message.replyTo) +
+           " " + message.body;
+}
+
+bool startsWith(std::string_view name, std::string_view prefix) {
+    const auto lower = [](unsigned char ch) { return ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch; };
+    return name.size() >= prefix.size() && std::equal(prefix.begin(), prefix.end(), name.begin(),
+        [lower](unsigned char a, unsigned char b) { return lower(a) == lower(b); });
+}
+
+}  // namespace
+
+bool Client::queue(std::string_view line) {
+    if (line.size() + 1 > maxPendingBytes - output.size()) {
+        disconnected = true;
+        return false;
+    }
+    output.append(line);
+    output.push_back('\n');
+    return true;
+}
+
+Client* Chat::findClient(std::string_view name) {
+    const auto peer = std::find_if(clients.begin(), clients.end(), [name](const Client& client) {
+        return client.active() && client.name == name;
+    });
+    return peer == clients.end() ? nullptr : &*peer;
+}
+
+void Chat::registerClient(Client& client, std::string_view command, std::string_view args) {
+    if (!client.name.empty()) {
+        client.queue("ERR ALREADY_NAMED");
+        return;
+    }
+    const auto [name, token] = split(args);
+    const bool auth = command == "AUTH";
+    if (!protocol::isValidName(name) || (!auth && name != args)) {
+        client.queue("ERR INVALID_NAME");
+        return;
+    }
+    if (std::any_of(clients.begin(), clients.end(), [name](const Client& peer) { return peer.name == name; })) {
+        client.queue("ERR NAME_IN_USE");
+        return;
+    }
+    if (auth) {
+        if (storage == nullptr) {
+            client.queue("ERR AUTH_UNAVAILABLE");
+            return;
+        }
+        if (!protocol::isValidDeviceKey(token) || !storage->authenticate(name, token)) {
+            client.queue("ERR AUTH_FAILED");
+            return;
+        }
+    } else if (storage != nullptr && !storage->profile(name).username.empty()) {
+        client.queue("ERR AUTH_REQUIRED");
+        return;
+    }
+    client.authenticated = auth;
+    client.name = name;
+    client.queue("OK NAME");
+    std::clog << "Joined: " << name << '\n' << std::flush;
+}
+
+void Chat::sendPrivate(Client& client, std::string_view command, std::string_view args) {
+    auto [recipient, body] = split(args);
+    std::int64_t replyTo = 0;
+    if (command == "REPLY") {
+        const auto [id, text] = split(body);
+        body = text;
+        if (!parseId(id, replyTo)) {
+            client.queue("ERR INVALID_MESSAGE_ID");
+            return;
+        }
+    }
+    if (!protocol::isValidName(recipient) || !hasContent(body)) {
+        client.queue("ERR USAGE_SEND");
+        return;
+    }
+    if (!cleanText(body)) {
+        client.queue("ERR INVALID_MESSAGE");
+        return;
+    }
+
+    auto* peer = findClient(recipient);
+    const bool durable = client.authenticated && !storage->profile(recipient).username.empty();
+    if (command == "SEND" && !durable) {
+        if (peer == nullptr || !peer->queue("MSG " + client.name + " " + std::string(body))) {
+            client.queue("ERR RECIPIENT_OFFLINE");
+        } else {
+            client.queue("OK SEND");
+        }
+        return;
+    }
+
+    if (peer == nullptr && !durable) {
+        client.queue("ERR RECIPIENT_OFFLINE");
+        return;
+    }
+    if (replyTo != 0) {
+        const auto parent = findMessage(client, replyTo);
+        if (parent.id == 0 || parent.deleted || !samePair(parent, client.name, recipient)) {
+            client.queue("ERR MESSAGE_NOT_FOUND");
+            return;
+        }
+    }
+
+    Message message{0, client.name, std::string(recipient), std::string(body), replyTo};
+    if (durable) {
+        storage->insert(message);
+    } else {
+        message.id = nextGuestId--;
+    }
+    if (peer != nullptr && !peer->queue("MSG2 " + messageLine(message)) && !durable) {
+        client.queue("ERR RECIPIENT_OFFLINE");
+        return;
+    }
+    if (!durable) {
+        if (recent.size() == maxRecentMessages) {
+            recent.pop_front();
+        }
+        recent.push_back(message);
+    }
+    client.queue("STATE " + std::to_string(message.id) + " SENT");
+}
+
+Message Chat::findMessage(const Client& client, std::int64_t id) const {
+    if (id > 0) {
+        return client.authenticated ? storage->findMessage(id) : Message{};
+    }
+    const auto record = std::find_if(recent.begin(), recent.end(),
+        [id](const Message& entry) { return entry.id == id; });
+    return record == recent.end() ? Message{} : *record;
+}
+
+void Chat::changeMessage(Client& client, std::string_view command, std::string_view args) {
+    const auto [idText, body] = split(args);
+    std::int64_t id = 0;
+    if (!parseId(idText, id)) {
+        client.queue("ERR INVALID_MESSAGE_ID");
+        return;
+    }
+    auto message = findMessage(client, id);
+    const bool receipt = command == "ACK" || command == "READ";
+    if (message.id == 0 || (receipt ? message.recipient : message.sender) != client.name) {
+        client.queue("ERR MESSAGE_NOT_FOUND");
+        return;
+    }
+
+    std::string event;
+    if (receipt) {
+        const int status = command == "READ" ? 2 : 1;
+        if (!body.empty() || (message.deleted && status > message.status)) {
+            client.queue("ERR INVALID_MESSAGE");
+            return;
+        }
+        if (status > message.status) {
+            message.status = status;
+            event = "STATE " + std::to_string(id) + " " + statusName(status);
+        }
+    } else if (command == "EDIT") {
+        if (message.deleted || !hasContent(body) || !cleanText(body)) {
+            client.queue("ERR INVALID_MESSAGE");
+            return;
+        }
+        message.body = body;
+        event = "EDITED " + std::to_string(id) + " " + message.body;
+    } else {
+        if (!body.empty()) {
+            client.queue("ERR INVALID_MESSAGE");
+            return;
+        }
+        if (!message.deleted) {
+            message.deleted = true;
+            message.body.clear();
+            event = "DELETED " + std::to_string(id);
+        }
+    }
+
+    if (!event.empty()) {
+        if (id > 0) {
+            storage->update(message);
+        } else {
+            const auto record = std::find_if(recent.begin(), recent.end(),
+                [id](const Message& entry) { return entry.id == id; });
+            *record = message;
+        }
+        if (auto* peer = findClient(receipt ? message.sender : message.recipient); peer != nullptr) {
+            peer->queue(event);
+        }
+    }
+    if (command != "ACK") {
+        client.queue("OK " + std::string(command) + " " + std::to_string(id));
+    }
+}
+
+void Chat::setPresence(Client& client, std::string_view value) {
+    if (value != "online" && value != "away" && value != "busy") {
+        client.queue("ERR INVALID_STATUS");
+        return;
+    }
+    client.presence = value;
+    client.queue("OK STATUS");
+}
+
+void Chat::search(Client& client, std::string_view prefix) {
+    if (!hasContent(prefix) || prefix.size() > 64 || !cleanText(prefix)) {
+        client.queue("ERR INVALID_QUERY");
+        return;
+    }
+    std::set<std::string> matches;
+    if (storage != nullptr) {
+        const auto saved = storage->findProfiles(prefix);
+        matches.insert(saved.begin(), saved.end());
+    }
+    for (const auto& peer : clients) {
+        if (!peer.name.empty() && peer.active() && startsWith(peer.name, prefix)) {
+            matches.insert(peer.name);
+        }
+    }
+    std::size_t count = 0;
+    for (const auto& name : matches) {
+        const auto* peer = findClient(name);
+        client.queue("USER " + name + " " + (peer == nullptr ? "offline" : peer->presence));
+        if (++count == 20) {
+            break;
+        }
+    }
+    client.queue("OK FIND");
+}
+
+void Chat::group(Client& client, std::string_view command, std::string_view args) {
+    const auto [room, body] = split(args);
+    if (!protocol::isValidName(room) || (command != "POST" && room != args)) {
+        client.queue("ERR INVALID_ROOM");
+        return;
+    }
+    const auto membership = client.rooms.find(room);
+    if (command == "JOIN") {
+        if (membership == client.rooms.end() && client.rooms.size() == maxRoomsPerClient) {
+            client.queue("ERR ROOM_LIMIT");
+            return;
+        }
+        client.rooms.emplace(room);
+    } else if (membership == client.rooms.end()) {
+        client.queue("ERR NOT_IN_ROOM");
+        return;
+    } else if (command == "LEAVE") {
+        client.rooms.erase(membership);
+    } else {
+        if (!hasContent(body) || !cleanText(body)) {
+            client.queue("ERR INVALID_MESSAGE");
+            return;
+        }
+        const auto event = "ROOM " + std::string(room) + " " + client.name + " " + std::string(body);
+        for (auto& peer : clients) {
+            if (&peer != &client && peer.active() && peer.rooms.find(room) != peer.rooms.end()) {
+                peer.queue(event);
+            }
+        }
+    }
+    client.queue("OK " + std::string(command) + " " + std::string(room));
+}
+
+void Chat::profile(Client& client, std::string_view command, std::string_view args) {
+    if (storage == nullptr) {
+        client.queue("ERR AUTH_UNAVAILABLE");
+        return;
+    }
+    if (command == "PROFILE") {
+        const auto record = storage->profile(args.empty() ? std::string_view(client.name) : args);
+        if (record.username.empty()) {
+            client.queue("ERR USER_NOT_FOUND");
+            return;
+        }
+        client.queue("PROFILE " + record.username + "\t" + record.displayName + "\t" + record.bio + "\t" + record.avatar);
+        return;
+    }
+    if (!client.authenticated) {
+        client.queue("ERR AUTH_REQUIRED");
+        return;
+    }
+    const auto [field, value] = split(args);
+    auto record = storage->profile(client.name);
+    if (!cleanText(value) || value.size() > 240) {
+        client.queue("ERR INVALID_PROFILE");
+        return;
+    }
+    if (field == "display" && value.size() <= 64) {
+        record.displayName = value;
+    } else if (field == "bio") {
+        record.bio = value;
+    } else if (field == "avatar" && (value.empty() || (value.substr(0, 8) == "https://" && value.size() > 8 &&
+                                                      value.find(' ') == std::string_view::npos))) {
+        record.avatar = value;
+    } else {
+        client.queue("ERR INVALID_PROFILE");
+        return;
+    }
+    storage->updateProfile(record);
+    client.queue("OK SETPROFILE");
+}
+
+void Chat::history(Client& client, std::string_view peer) {
+    if (!client.authenticated) {
+        client.queue("ERR AUTH_REQUIRED");
+        return;
+    }
+    if (!protocol::isValidName(peer)) {
+        client.queue("ERR USAGE_HISTORY");
+        return;
+    }
+    for (const auto& message : storage->history(client.name, peer)) {
+        client.queue("HISTORY " + std::to_string(message.id) + " " + message.sender + " " + message.recipient +
+                     " " + std::to_string(message.replyTo) + " " + statusName(message.status) +
+                     (message.deleted ? " DELETED" : " BODY " + message.body));
+    }
+    client.queue("OK HISTORY");
+}
+
+void Chat::handle(Client& client, std::string_view line) {
+    const auto [command, args] = split(line);
+    try {
+        if (line == "QUIT") {
+            client.queue("BYE");
+            client.closeAfterWrite = true;
+        } else if (command == "AUTH" || (command == "NAME" && line != "NAME")) {
+            registerClient(client, command, args);
+        } else if (client.name.empty()) {
+            client.queue("ERR NAME_REQUIRED");
+        } else if (command == "SEND" || command == "SEND2" || command == "REPLY") {
+            sendPrivate(client, command, args);
+        } else if (command == "ACK" || command == "READ" || command == "EDIT" || command == "DELETE") {
+            changeMessage(client, command, args);
+        } else if (command == "STATUS") {
+            setPresence(client, args);
+        } else if (command == "WHO" && protocol::isValidName(args)) {
+            const auto* peer = findClient(args);
+            client.queue("USER " + std::string(args) + " " + (peer == nullptr ? "offline" : peer->presence));
+        } else if (command == "FIND") {
+            search(client, args);
+        } else if (command == "JOIN" || command == "LEAVE" || command == "POST") {
+            group(client, command, args);
+        } else if (command == "PROFILE" || command == "SETPROFILE") {
+            profile(client, command, args);
+        } else if (command == "HISTORY") {
+            history(client, args);
+        } else {
+            client.queue("ERR UNKNOWN_COMMAND");
+        }
+    } catch (const StorageError& error) {
+        std::clog << "Storage failure: " << error.what() << '\n' << std::flush;
+        client.queue("ERR STORAGE");
+    }
+}
+
+void Chat::leave(const Client& client) {
+    if (client.name.empty()) {
+        return;
+    }
+    // Volatile records are tied to both live sessions, even when one has an account.
+    recent.erase(std::remove_if(recent.begin(), recent.end(), [&client](const Message& message) {
+        return message.sender == client.name || message.recipient == client.name;
+    }), recent.end());
+    std::clog << "Left: " << client.name << '\n' << std::flush;
+}

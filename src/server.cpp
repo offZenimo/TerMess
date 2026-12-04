@@ -1,9 +1,11 @@
+#include "chat.hpp"
 #include "protocol.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -11,55 +13,30 @@
 #include <csignal>
 #include <cstdio>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace {
 
-constexpr std::size_t maxClients = 64;
-constexpr std::size_t maxPendingBytes = 64 * 1024;
-
-struct Client {
-    explicit Client(int socket) : fd(socket) {}
-
-    int fd;
-    std::string name;
-    std::string input;
-    std::string output;
-    bool closeAfterWrite = false;
-    bool disconnected = false;
-
-    bool queue(std::string_view line) {
-        if (line.size() + 1 > maxPendingBytes - output.size()) {
-            disconnected = true;
-            return false;
-        }
-        output.append(line);
-        output.push_back('\n');
-        return true;
-    }
-};
-
+constexpr int defaultMaxClients = 64;
+constexpr int maxClientLimit = 1024;
 bool setNonblocking(int fd) {
     const int flags = fcntl(fd, F_GETFL);
     return flags != -1 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) != -1;
 }
 
-int startListener(int port) {
+int startListener(const sockaddr_in& address, int clientLimit) {
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd == -1) {
         return -1;
     }
 
     const int reuseAddress = 1;
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_port = htons(port);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuseAddress, sizeof(reuseAddress)) == -1 ||
         !setNonblocking(fd) ||
         bind(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == -1 ||
-        listen(fd, maxClients) == -1) {
+        listen(fd, clientLimit) == -1) {
         const int error = errno;
         close(fd);
         errno = error;
@@ -68,78 +45,7 @@ int startListener(int port) {
     return fd;
 }
 
-auto findClient(std::vector<Client>& clients, std::string_view name) {
-    return std::find_if(clients.begin(), clients.end(), [name](const Client& peer) {
-        return peer.name == name && !peer.disconnected && !peer.closeAfterWrite;
-    });
-}
-
-void sendMessage(Client& client, std::string_view arguments, std::vector<Client>& clients) {
-    if (client.name.empty()) {
-        client.queue("ERR NAME_REQUIRED");
-        return;
-    }
-
-    const auto separator = arguments.find(' ');
-    if (separator == std::string_view::npos) {
-        client.queue("ERR USAGE_SEND");
-        return;
-    }
-    const auto recipient = arguments.substr(0, separator);
-    const auto message = arguments.substr(separator + 1);
-    if (!protocol::isValidName(recipient) || message.find_first_not_of(' ') == std::string_view::npos) {
-        client.queue("ERR USAGE_SEND");
-        return;
-    }
-    for (const unsigned char byte : message) {
-        if (byte < 0x20 || byte == 0x7f) {
-            client.queue("ERR INVALID_MESSAGE");
-            return;
-        }
-    }
-
-    const auto peer = findClient(clients, recipient);
-    if (peer == clients.end() || !peer->queue("MSG " + client.name + " " + std::string(message))) {
-        client.queue("ERR RECIPIENT_OFFLINE");
-        return;
-    }
-    client.queue("OK SEND");
-}
-
-void handleLine(Client& client, const std::string& line, std::vector<Client>& clients) {
-    if (line == "QUIT") {
-        client.queue("BYE");
-        client.closeAfterWrite = true;
-        return;
-    }
-    if (line == "SEND" || line.compare(0, 5, "SEND ") == 0) {
-        const auto arguments = line == "SEND" ? std::string_view{} : std::string_view(line).substr(5);
-        sendMessage(client, arguments, clients);
-        return;
-    }
-    if (line.compare(0, 5, "NAME ") != 0) {
-        client.queue("ERR UNKNOWN_COMMAND");
-        return;
-    }
-    if (!client.name.empty()) {
-        client.queue("ERR ALREADY_NAMED");
-        return;
-    }
-
-    const std::string name = line.substr(5);
-    if (!protocol::isValidName(name)) {
-        client.queue("ERR INVALID_NAME");
-        return;
-    }
-    if (findClient(clients, name) != clients.end()) {
-        client.queue("ERR NAME_IN_USE");
-        return;
-    }
-    client.name = name;
-    client.queue("OK NAME");
-}
-
-void readClient(Client& client, std::vector<Client>& clients) {
+void readClient(Client& client, Chat& chat) {
     char buffer[4096];
     const auto received = recv(client.fd, buffer, sizeof(buffer), 0);
     if (received == 0) {
@@ -164,7 +70,7 @@ void readClient(Client& client, std::vector<Client>& clients) {
             client.input.erase(0, newline + 1);
             protocol::trimCarriageReturn(line);
             if (line.size() <= protocol::maxLineLength) {
-                handleLine(client, line, clients);
+                chat.handle(client, line);
                 continue;
             }
         }
@@ -182,11 +88,12 @@ void writeClient(Client& client) {
     }
 }
 
-int serve(int listener) {
+int serve(int listener, std::size_t clientLimit, Storage* storage) {
     std::vector<Client> clients;
+    Chat chat(clients, storage);
     std::vector<pollfd> watched;
-    clients.reserve(maxClients);
-    watched.reserve(maxClients + 1);
+    clients.reserve(clientLimit);
+    watched.reserve(clientLimit + 1);
 
     for (;;) {
         watched.clear();
@@ -217,14 +124,15 @@ int serve(int listener) {
                 client.disconnected = true;
             }
             if (!client.disconnected && !client.closeAfterWrite && (events & (POLLIN | POLLHUP))) {
-                readClient(client, clients);
+                readClient(client, chat);
             }
             if (!client.disconnected && !client.output.empty() && (events & (POLLOUT | POLLHUP))) {
                 writeClient(client);
             }
         }
-        clients.erase(std::remove_if(clients.begin(), clients.end(), [](const Client& client) {
+        clients.erase(std::remove_if(clients.begin(), clients.end(), [&chat](const Client& client) {
             if (client.disconnected || (client.closeAfterWrite && client.output.empty())) {
+                chat.leave(client);
                 close(client.fd);
                 return true;
             }
@@ -234,11 +142,18 @@ int serve(int listener) {
         if (watched.front().revents & POLLIN) {
             const int fd = accept(listener, nullptr, nullptr);
             if (fd != -1) {
-                if (clients.size() < maxClients && setNonblocking(fd)) {
+                if (clients.size() < clientLimit && setNonblocking(fd)) {
                     clients.emplace_back(fd);
                 } else {
+                    if (clients.size() >= clientLimit) {
+                        std::clog << "Connection refused: client limit reached.\n" << std::flush;
+                    } else {
+                        std::perror("Could not configure client socket");
+                    }
                     close(fd);
                 }
+            } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                std::perror("Could not accept connection");
             }
         }
     }
@@ -251,20 +166,40 @@ int serve(int listener) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    const int port = argc == 2 ? protocol::parsePort(argv[1]) : protocol::defaultPort;
-    if (argc > 2 || port == 0) {
-        std::cerr << "Usage: termess-server [port]\n";
+    const int port = argc > 1 ? protocol::parsePort(argv[1]) : protocol::defaultPort;
+    const char* host = argc > 2 ? argv[2] : "127.0.0.1";
+    int clientLimit = defaultMaxClients;
+    sockaddr_in address{};
+    if (argc > 5 || port == 0 || !options::parseAddress(host, port, address) ||
+        (argc > 3 && !options::parseInteger(std::string_view(argv[3]), clientLimit, 1, maxClientLimit))) {
+        std::cerr << "Usage: termess-server [port [bind-ipv4 [max-clients [database]]]]\n";
         return 1;
     }
 
+    std::optional<Storage> storage;
+    if (argc == 5) {
+        if (ntohl(address.sin_addr.s_addr) != INADDR_LOOPBACK) {
+            std::cerr << "Account and history mode requires a 127.0.0.1 bind address.\n";
+            return 1;
+        }
+        umask(0077);
+        try {
+            storage.emplace(argv[4]);
+        } catch (const StorageError& error) {
+            std::cerr << "Could not open database: " << error.what() << '\n';
+            return 1;
+        }
+    }
+
     std::signal(SIGPIPE, SIG_IGN);
-    const int listener = startListener(port);
+    const int listener = startListener(address, clientLimit);
     if (listener == -1) {
         std::perror("Could not start server");
         return 1;
     }
-    std::cout << "Listening on 127.0.0.1:" << port << '\n' << std::flush;
-    const int status = serve(listener);
+    std::cout << "Listening on " << host << ':' << port << '\n' << std::flush;
+    std::clog << "Connection limit: " << clientLimit << '\n' << std::flush;
+    const int status = serve(listener, static_cast<std::size_t>(clientLimit), storage ? &*storage : nullptr);
     close(listener);
     return status;
 }
