@@ -18,10 +18,12 @@ public:
     void close();
     bool send(const QByteArray& command);
     Mode mode() const { return mode_; }
+    bool supportsFiles() const { return supportsFiles_; }
 
 signals:
     void signedIn();
     void modeChanged(Mode mode);
+    void fileSupportChanged();
     void closed(const QString& reason);
     void response(const QByteArray& line);
 
@@ -37,4 +39,6 @@ private:
     QByteArray login_;
     Phase phase_ = Phase::idle;
     Mode mode_ = Mode::offline;
+    bool awaitingCapabilities_ = false;
+    bool supportsFiles_ = false;
 };

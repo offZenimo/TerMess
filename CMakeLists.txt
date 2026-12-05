@@ -15,6 +15,8 @@ endif()
 add_library(termess-desktop-ui STATIC
     desktop/appearance.cpp
     desktop/appearance.hpp
+    desktop/attachment_transfer.cpp
+    desktop/attachment_transfer.hpp
     desktop/chat_window.cpp
     desktop/chat_window.hpp
     desktop/server_connection.cpp
