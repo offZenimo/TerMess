@@ -317,7 +317,7 @@ int main(int argc, char* argv[]) {
         return bluetoothChat(argv[1], argv[3]);
     }
     if (argc < 2 || argc > 4) {
-        std::cerr << "Usage: termess-client <nickname> [port [server-ipv4] | --bluetooth listen|address]\n";
+        std::cerr << "Usage: termess-client <nickname> [port [server-ipv4] | --bluetooth listen|visible|scan|address]\n";
         return 1;
     }
     const int port = argc > 2 ? protocol::parsePort(argv[2]) : protocol::defaultPort;

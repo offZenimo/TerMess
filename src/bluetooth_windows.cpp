@@ -4,6 +4,7 @@
 #include <ws2bth.h>
 #include <windows.h>
 
+#include "bluetooth_nearby.hpp"
 #include "bluetooth_conversation.hpp"
 #include <cstdio>
 
@@ -167,21 +168,23 @@ int run(const std::string& name, bool host, SOCKADDR_BTH address) {
 
 int main(int argc, char** argv) {
     if (argc != 4 || !protocol::isValidName(argv[1]) || std::string_view(argv[2]) != "--bluetooth") {
-        std::cerr << "Usage: termess-client.exe <nickname> --bluetooth listen|AA:BB:CC:DD:EE:FF\n";
+        std::cerr << "Usage: termess-client.exe <nickname> --bluetooth listen|visible|scan|AA:BB:CC:DD:EE:FF\n";
         return 1;
     }
     SOCKADDR_BTH address{};
     address.addressFamily = AF_BTH;
     address.port = bluetooth::channel;
     const bool host = std::string_view(argv[3]) == "listen";
+    const std::string_view command(argv[3]);
+    const bool discovery = command == "scan" || command == "visible";
     BTH_ADDR remote = 0;
-    if (!host && !parseAddress(argv[3], remote)) {
+    if (!host && !discovery && !parseAddress(argv[3], remote)) {
         std::cerr << "Invalid Bluetooth address. Use AA:BB:CC:DD:EE:FF.\n";
         return 1;
     }
     address.btAddr = remote;
     DWORD mode;
-    if (!GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode)) {
+    if (!discovery && !GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode)) {
         std::cerr << "Run the client in an interactive Windows terminal.\n";
         return 1;
     }
@@ -193,7 +196,10 @@ int main(int argc, char** argv) {
     }
     const UINT previousCodePage = GetConsoleOutputCP();
     SetConsoleOutputCP(CP_UTF8);
-    int status = run(argv[1], host, address);
+    int status;
+    if (command == "visible") status = nearby::advertise(argv[1]);
+    else if (command == "scan") status = nearby::scan();
+    else status = run(argv[1], host, address);
     SetConsoleOutputCP(previousCodePage);
     WSACleanup();
     return status;
