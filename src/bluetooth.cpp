@@ -1,3 +1,4 @@
+#include "bluetooth_nearby.hpp"
 #include "bluetooth_conversation.hpp"
 
 #if defined(__linux__) && __has_include(<bluetooth/rfcomm.h>)
@@ -83,6 +84,8 @@ int chat(int fd, const std::string& name, bool host) {
 } // namespace
 
 int bluetoothChat(const std::string& name, std::string_view target) {
+    if (target == "scan") return nearby::scan();
+    if (target == "visible") return nearby::advertise(name);
     sockaddr_rc address{};
     address.rc_family = AF_BLUETOOTH;
     address.rc_channel = channel;

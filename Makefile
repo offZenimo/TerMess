@@ -1,6 +1,11 @@
 CXX ?= c++
 CXXFLAGS ?= -std=c++17 -Wall -Wextra -Wpedantic -O2
 
+BLUEZ_LIBS ?= $(if $(wildcard /usr/include/bluetooth/hci_lib.h),-lbluetooth)
+ifneq ($(strip $(BLUEZ_LIBS)),)
+build/termess-client: CPPFLAGS += -DTERMESS_BLUEZ_DISCOVERY
+endif
+
 .PHONY: all clean
 
 all: build/termess-server build/termess-client
@@ -8,8 +13,8 @@ all: build/termess-server build/termess-client
 build/termess-server: src/server.cpp src/chat.cpp src/files.cpp src/storage.cpp src/chat.hpp src/storage.hpp src/protocol.hpp src/options.hpp src/integer.hpp | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.cpp,$^) $(LDLIBS) -lsqlite3
 
-build/termess-client: src/client.cpp src/bluetooth.cpp src/bluetooth_conversation.hpp src/transport.cpp src/protocol.hpp src/options.hpp src/integer.hpp src/transport.hpp | build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.cpp,$^) $(LDLIBS) -pthread
+build/termess-client: src/client.cpp src/bluetooth.cpp src/bluetooth_nearby.cpp src/bluetooth_nearby.hpp src/bluetooth_conversation.hpp src/transport.cpp src/protocol.hpp src/options.hpp src/integer.hpp src/transport.hpp | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.cpp,$^) $(LDLIBS) $(BLUEZ_LIBS) -pthread
 
 build:
 	mkdir -p $@
