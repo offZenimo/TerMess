@@ -40,3 +40,9 @@ jobs:
           make -j2 build/termess-server
           echo "TERMESS_TEST_SERVER=$PWD/build/termess-server" >> "$GITHUB_ENV"
       - run: ctest --test-dir build-desktop -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: termess-bluetooth-windows-x64
+          path: build-desktop/Release/termess-client.exe
+          if-no-files-found: error

@@ -1,6 +1,27 @@
 cmake_minimum_required(VERSION 3.21)
 project(TerMess LANGUAGES CXX)
 
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(bluetooth-conversation-test tests/bluetooth_conversation_test.cpp)
+    target_compile_features(bluetooth-conversation-test PRIVATE cxx_std_17)
+    target_include_directories(bluetooth-conversation-test PRIVATE src)
+    add_test(NAME bluetooth-conversation COMMAND bluetooth-conversation-test)
+endif()
+
+if(WIN32)
+    add_executable(termess-client src/bluetooth_windows.cpp)
+    target_compile_features(termess-client PRIVATE cxx_std_17)
+    target_link_libraries(termess-client PRIVATE ws2_32)
+    if(MSVC)
+        set_property(TARGET termess-client PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
+    option(TERMESS_BLUETOOTH_ONLY "Build only the standalone Bluetooth console client" OFF)
+    if(TERMESS_BLUETOOTH_ONLY)
+        return()
+    endif()
+endif()
+
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network LinguistTools)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -35,7 +56,7 @@ qt_add_translations(termess-desktop
     RESOURCE_PREFIX "/i18n"
 )
 
-include(CTest)
+
 if(BUILD_TESTING)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
     add_executable(termess-desktop-test tests/desktop_test.cpp)
