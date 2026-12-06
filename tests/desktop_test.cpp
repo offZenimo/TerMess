@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -58,6 +59,56 @@ void selectFileInDialog(ChatWindow& window, const QString& path) {
     });
 }
 
+bool triggerMessageAction(ChatWindow& window, const QString& text, const QString& label,
+                          const QString& submenu = {}, const QString& recipient = {}) {
+    auto* transcript = widget<QTextBrowser>(window, "transcript");
+    auto cursor = transcript->document()->find(text);
+    if (cursor.isNull()) {
+        return false;
+    }
+    cursor.setPosition(cursor.selectionStart());
+    transcript->setTextCursor(cursor);
+    transcript->ensureCursorVisible();
+    const auto position = transcript->cursorRect(cursor).center();
+
+    bool triggered = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (!menu) {
+            return;
+        }
+        auto* actions = menu;
+        if (!submenu.isEmpty()) {
+            for (auto* item : menu->actions()) {
+                if (item->text() == submenu && item->menu()) {
+                    actions = item->menu();
+                    break;
+                }
+            }
+        }
+        for (auto* action : actions->actions()) {
+            if (action->text() != label || !action->isEnabled()) {
+                continue;
+            }
+            if (!recipient.isEmpty()) {
+                QTimer::singleShot(0, &window, [recipient] {
+                    if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                        dialog->setTextValue(recipient);
+                        dialog->accept();
+                    }
+                });
+            }
+            menu->close();
+            triggered = true;
+            action->trigger();
+            return;
+        }
+        menu->close();
+    });
+    return QMetaObject::invokeMethod(transcript, "customContextMenuRequested", Qt::DirectConnection,
+        Q_ARG(QPoint, position)) && triggered;
+}
+
 void sendMessage(ChatWindow& window, const QString& text) {
     widget<QLineEdit>(window, "composer")->setText(text);
     widget<QPushButton>(window, "sendButton")->click();
@@ -97,13 +148,15 @@ void DesktopTest::receivesFragmentedFramesAndRejectsOversizedResponse() {
     QCOMPARE(frames.at(0).at(0).toByteArray(), QByteArray("MSG bob first"));
     QTRY_VERIFY(peer->canReadLine());
     QCOMPARE(peer->readLine(), QByteArray("CAPS FILES\n"));
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("CAPS CHAT_ACTIONS\n"));
 
     QVERIFY(!connection.send("POST room text\nQUIT"));
     QVERIFY(connection.send("SEND2 bob hello"));
     QTRY_VERIFY(peer->canReadLine());
     QCOMPARE(peer->readLine(), QByteArray("SEND2 bob hello\n"));
 
-    peer->write(" bob second\nERR UNKNOWN_COMMAND\n");
+    peer->write(" bob second\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\n");
     QTRY_COMPARE(frames.size(), 2);
     QCOMPARE(frames.at(1).at(0).toByteArray(), QByteArray("MSG bob second"));
     peer->write(QByteArray(4096, 'x'));
@@ -138,6 +191,16 @@ void DesktopTest::clientShowsSignInErrorAndCanRetry() {
     chats->setCurrentRow(0);
     auto* transcript = widget<QTextEdit>(window, "transcript");
     QVERIFY(transcript->toPlainText().contains(QStringLiteral("hello")));
+
+    widget<QPushButton>(window, "findInChat")->click();
+    auto* search = widget<QLineEdit>(window, "searchInChat");
+    QVERIFY(search->isVisible());
+    search->setText(QStringLiteral("HELLO"));
+    QCOMPARE(transcript->textCursor().selectedText(), QStringLiteral("hello"));
+    search->setText(QStringLiteral("Missing phrase"));
+    QCOMPARE(widget<QLabel>(window, "searchStatus")->text(), QStringLiteral("No matches"));
+    widget<QPushButton>(window, "closeChatSearch")->click();
+    QVERIFY(!search->isVisible());
 
     window.resize(440, 520);
     QTRY_VERIFY(!chats->isVisible());
@@ -195,6 +258,18 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(text));
     QTRY_VERIFY(widget<QLineEdit>(alice, "composer")->text().isEmpty());
 
+    bob.activateWindow();
+    QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Pin message")));
+    QTRY_VERIFY(widget<QPushButton>(alice, "pinnedMessages")->isVisible());
+    QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("👍 Like"), QStringLiteral("React")));
+    auto* alicesTranscript = widget<QTextBrowser>(alice, "transcript");
+    QTRY_VERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("👍")));
+    QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Forward message…"), {}, QStringLiteral("alice")));
+    QTRY_VERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("Forwarded from alice")));
+
     const auto path = directory.filePath(QStringLiteral("данные.bin"));
     QByteArray payload(1741, '\0');
     for (qsizetype i = 0; i < payload.size(); ++i) {
@@ -245,6 +320,8 @@ void DesktopTest::chatsWithExistingServer() {
     openDialog(restored, "newChat", QStringLiteral("alice"));
     QTRY_VERIFY(widget<QTextEdit>(restored, "transcript")->toPlainText().contains(text));
     QVERIFY(!widget<QTextEdit>(restored, "transcript")->toPlainText().contains(QStringLiteral("данные.bin")));
+    QTRY_VERIFY(widget<QPushButton>(restored, "pinnedMessages")->isVisible());
+    QVERIFY(widget<QTextEdit>(restored, "transcript")->toPlainText().contains(QStringLiteral("Forwarded from alice")));
 
     server.terminate();
     QVERIFY(server.waitForFinished());
