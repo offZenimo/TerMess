@@ -3,6 +3,8 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QDialog>
 #include <QDir>
 #include <QFileDialog>
 #include <QInputDialog>
@@ -19,7 +21,10 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextBrowser>
+#include <QTextBlock>
 #include <QUrl>
+
+#include <functional>
 
 namespace {
 
@@ -59,8 +64,19 @@ void selectFileInDialog(ChatWindow& window, const QString& path) {
     });
 }
 
+std::function<void()> forwardDialogInput(const QString& recipient, bool showAuthor) {
+    return [recipient, showAuthor] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (dialog && dialog->objectName() == QStringLiteral("forwardMessageDialog")) {
+            dialog->findChild<QLineEdit*>(QStringLiteral("forwardRecipient"))->setText(recipient);
+            dialog->findChild<QCheckBox*>(QStringLiteral("forwardAttribution"))->setChecked(showAuthor);
+            dialog->accept();
+        }
+    };
+}
+
 bool triggerMessageAction(ChatWindow& window, const QString& text, const QString& label,
-                          const QString& submenu = {}, const QString& recipient = {}) {
+                          const QString& submenu = {}, const std::function<void()>& fillDialog = {}) {
     auto* transcript = widget<QTextBrowser>(window, "transcript");
     auto cursor = transcript->document()->find(text);
     if (cursor.isNull()) {
@@ -90,13 +106,8 @@ bool triggerMessageAction(ChatWindow& window, const QString& text, const QString
             if (action->text() != label || !action->isEnabled()) {
                 continue;
             }
-            if (!recipient.isEmpty()) {
-                QTimer::singleShot(0, &window, [recipient] {
-                    if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
-                        dialog->setTextValue(recipient);
-                        dialog->accept();
-                    }
-                });
+            if (fillDialog) {
+                QTimer::singleShot(0, &window, fillDialog);
             }
             menu->close();
             triggered = true;
@@ -150,13 +161,15 @@ void DesktopTest::receivesFragmentedFramesAndRejectsOversizedResponse() {
     QCOMPARE(peer->readLine(), QByteArray("CAPS FILES\n"));
     QTRY_VERIFY(peer->canReadLine());
     QCOMPARE(peer->readLine(), QByteArray("CAPS CHAT_ACTIONS\n"));
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("CAPS CHAT_ACTIONS2\n"));
 
     QVERIFY(!connection.send("POST room text\nQUIT"));
     QVERIFY(connection.send("SEND2 bob hello"));
     QTRY_VERIFY(peer->canReadLine());
     QCOMPARE(peer->readLine(), QByteArray("SEND2 bob hello\n"));
 
-    peer->write(" bob second\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\n");
+    peer->write(" bob second\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\n");
     QTRY_COMPARE(frames.size(), 2);
     QCOMPARE(frames.at(1).at(0).toByteArray(), QByteArray("MSG bob second"));
     peer->write(QByteArray(4096, 'x'));
@@ -184,23 +197,36 @@ void DesktopTest::clientShowsSignInErrorAndCanRetry() {
     auto* next = server.nextPendingConnection();
     QTRY_VERIFY(next->canReadLine());
     QCOMPARE(next->readLine(), QByteArray("NAME alice\n"));
-    next->write("OK NAME\nMSG bob hello\n");
+    next->write("OK NAME\nMSG bob hello hello\nMSG bob second hello\n");
     auto* chats = widget<QListWidget>(window, "chatList");
     QTRY_COMPARE(chats->count(), 1);
     QCOMPARE(mode->text(), QStringLiteral("TCP · This computer"));
     chats->setCurrentRow(0);
     auto* transcript = widget<QTextEdit>(window, "transcript");
-    QVERIFY(transcript->toPlainText().contains(QStringLiteral("hello")));
+    QTRY_VERIFY(transcript->toPlainText().contains(QStringLiteral("second hello")));
 
     widget<QPushButton>(window, "findInChat")->click();
     auto* search = widget<QLineEdit>(window, "searchInChat");
     QVERIFY(search->isVisible());
     search->setText(QStringLiteral("HELLO"));
     QCOMPARE(transcript->textCursor().selectedText(), QStringLiteral("hello"));
+    auto* results = widget<QListWidget>(window, "chatSearchResults");
+    QCOMPARE(results->count(), 2);
+    auto* nextMatch = widget<QPushButton>(window, "nextSearchMatch");
+    nextMatch->click();
+    QCOMPARE(transcript->textCursor().block().text(), QStringLiteral("second hello"));
+    widget<QCheckBox>(window, "searchByMessage")->setChecked(false);
+    QVERIFY(!results->isVisible());
+    QCOMPARE(widget<QLabel>(window, "searchStatus")->text(), QStringLiteral("1/3"));
+    nextMatch->click();
+    QCOMPARE(transcript->textCursor().block().text(), QStringLiteral("hello hello"));
     search->setText(QStringLiteral("Missing phrase"));
     QCOMPARE(widget<QLabel>(window, "searchStatus")->text(), QStringLiteral("No matches"));
     widget<QPushButton>(window, "closeChatSearch")->click();
     QVERIFY(!search->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(transcript, "anchorClicked", Qt::DirectConnection,
+        Q_ARG(QUrl, QUrl(QStringLiteral("termess-author:carol")))));
+    QCOMPARE(chats->currentItem()->text(), QStringLiteral("carol"));
 
     window.resize(440, 520);
     QTRY_VERIFY(!chats->isVisible());
@@ -267,8 +293,45 @@ void DesktopTest::chatsWithExistingServer() {
     auto* alicesTranscript = widget<QTextBrowser>(alice, "transcript");
     QTRY_VERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("👍")));
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
-    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Forward message…"), {}, QStringLiteral("alice")));
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("More emoji…"), QStringLiteral("React"), [] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (dialog && dialog->objectName() == QStringLiteral("emojiReactionDialog")) {
+            for (auto* emoji : dialog->findChildren<QPushButton*>()) {
+                if (emoji->text() == QStringLiteral("🔥")) {
+                    emoji->click();
+                    return;
+                }
+            }
+            dialog->reject();
+        }
+    }));
+    QTRY_VERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("🔥")));
+    QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Forward message…"), {},
+        forwardDialogInput(QStringLiteral("alice"), true)));
     QTRY_VERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("Forwarded from alice")));
+    QVERIFY(alicesTranscript->toHtml().contains(QStringLiteral("termess-author:alice")));
+    QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Forward message…"), {},
+        forwardDialogInput(QStringLiteral("alice"), false)));
+    QTRY_VERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("Forwarded message")));
+    QCOMPARE(alicesTranscript->toHtml().count(QStringLiteral("termess-author:alice")), 1);
+
+    const auto latest = QStringLiteral("A newer message");
+    QTRY_VERIFY(widget<QPushButton>(alice, "sendButton")->isEnabled());
+    sendMessage(alice, latest);
+    QTRY_VERIFY(bobsTranscript->toPlainText().contains(latest));
+    QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
+    QVERIFY(triggerMessageAction(bob, latest, QStringLiteral("Pin message")));
+    auto* pinnedPreview = widget<QPushButton>(alice, "pinnedPreview");
+    QTRY_COMPARE(pinnedPreview->text(), latest);
+    QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Unpin message")));
+    QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Pin message")));
+    QCOMPARE(pinnedPreview->text(), latest);
+    pinnedPreview->click();
+    QVERIFY(alicesTranscript->textCursor().block().next().text() == latest);
 
     const auto path = directory.filePath(QStringLiteral("данные.bin"));
     QByteArray payload(1741, '\0');
