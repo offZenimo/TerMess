@@ -19,6 +19,8 @@
 #include <sstream>
 #include <string>
 
+int bluetoothChat(const std::string& name, std::string_view target);
+
 namespace {
 
 bool sendLine(const Transport& transport, std::string line) {
@@ -310,8 +312,12 @@ private:
 }  // namespace
 
 int main(int argc, char* argv[]) {
+    if (argc == 4 && std::string_view(argv[2]) == "--bluetooth" && protocol::isValidName(argv[1])) {
+        std::signal(SIGPIPE, SIG_IGN);
+        return bluetoothChat(argv[1], argv[3]);
+    }
     if (argc < 2 || argc > 4) {
-        std::cerr << "Usage: termess-client <nickname> [port [server-ipv4]]\n";
+        std::cerr << "Usage: termess-client <nickname> [port [server-ipv4] | --bluetooth listen|address]\n";
         return 1;
     }
     const int port = argc > 2 ? protocol::parsePort(argv[2]) : protocol::defaultPort;
@@ -348,6 +354,7 @@ int main(int argc, char* argv[]) {
         if (connection.descriptor() == -1) {
             if (attempts == 0) {
                 std::perror("Could not connect to server");
+                std::cerr << "For offline chat use --bluetooth listen or --bluetooth <address>.\n";
                 return 1;
             }
             continue;
