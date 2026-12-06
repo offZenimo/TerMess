@@ -79,6 +79,11 @@ void applyAppearance(const QString& theme, int scale) {
         QLabel#brand { font-size: %10pt; font-weight: 700; }
         QLabel[heading="true"] { font-size: %11pt; font-weight: 700; }
         QLabel#feedback { color: %2; }
+        QMenu, QDialog { background: %1; color: %6; }
+        QMenu { border: 1px solid %4; padding: 4px; }
+        QMenu::item { padding: 5px 24px; border-radius: 3px; }
+        QMenu::item:selected:enabled { background: %5; color: %6; }
+        QMenu::separator { height: 1px; background: %4; margin: 4px 8px; }
         QLineEdit, QSpinBox, QTextEdit, QListWidget {
             background: %3; border: 1px solid %4; border-radius: 6px; padding: 6px;
         }

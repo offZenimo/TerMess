@@ -39,6 +39,7 @@ struct Client {
     bool closeAfterWrite = false;
     bool disconnected = false;
     bool fileSupport = false;
+    bool extendedFiles = false;
     bool chatActions = false;
     bool chatActions2 = false;
     unsigned incomingFiles = 0;

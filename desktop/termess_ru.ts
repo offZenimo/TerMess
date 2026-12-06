@@ -4,6 +4,66 @@
     <context>
         <name>ChatWindow</name>
         <message>
+            <source>Go to message</source>
+            <translation>Перейти к сообщению</translation>
+        </message>
+        <message>
+            <source>Cancel reply</source>
+            <translation>Отменить ответ</translation>
+        </message>
+        <message>
+            <source>Reply to #%1</source>
+            <translation>Ответ на #%1</translation>
+        </message>
+        <message>
+            <source>Notes</source>
+            <translation>Заметки</translation>
+        </message>
+        <message>
+            <source>Copy message</source>
+            <translation>Копировать сообщение</translation>
+        </message>
+        <message>
+            <source>Reply</source>
+            <translation>Ответить</translation>
+        </message>
+        <message>
+            <source>Delete for me</source>
+            <translation>Удалить у себя</translation>
+        </message>
+        <message>
+            <source>Delete for everyone</source>
+            <translation>Удалить у всех</translation>
+        </message>
+        <message>
+            <source>Forward attachment…</source>
+            <translation>Переслать вложение…</translation>
+        </message>
+        <message>
+            <source>Forward attachment</source>
+            <translation>Переслать вложение</translation>
+        </message>
+        <message>
+            <source>View saved file</source>
+            <translation>Посмотреть сохранённый файл</translation>
+        </message>
+        <message>
+            <source>Save file</source>
+            <translation>Сохранить файл</translation>
+        </message>
+        <message>
+            <source>The saved file is no longer available.</source>
+            <translation>Сохранённый файл больше недоступен.</translation>
+        </message>
+        <message>
+            <source>Could not preview the image.</source>
+            <translation>Не удалось открыть изображение.</translation>
+        </message>
+        <message>
+            <source>Text in the message field becomes a file caption.</source>
+            <translation>Текст в поле сообщения станет подписью к файлу.</translation>
+        </message>
+        <message>
             <source>&amp;Help</source>
             <translation>&amp;Справка</translation>
         </message>
@@ -477,6 +537,26 @@
     </context>
 <context>
     <name>AttachmentTransfer</name>
+        <message>
+            <source>Files may be up to %1 MiB.</source>
+            <translation>Максимальный размер файла — %1 МиБ.</translation>
+        </message>
+        <message>
+            <source>This attachment is no longer available.</source>
+            <translation>Это вложение больше недоступно.</translation>
+        </message>
+        <message>
+            <source>The file caption exceeds 256 UTF-8 bytes.</source>
+            <translation>Подпись к файлу длиннее 256 байт в UTF-8.</translation>
+        </message>
+        <message>
+            <source>This server does not support file captions.</source>
+            <translation>Этот сервер не поддерживает подписи к файлам.</translation>
+        </message>
+        <message>
+            <source>A recipient uses a client that accepts up to 5 MiB and cannot receive captions.</source>
+            <translation>Клиент получателя принимает файлы до 5 МиБ без подписей.</translation>
+        </message>
     <message>
         <source>The file transfer timed out.</source>
         <translation>Сервер не ответил при передаче файла.</translation>

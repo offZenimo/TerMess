@@ -2,7 +2,9 @@
 
 #include "protocol.hpp"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -13,6 +15,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
+#include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QTextBlock>
@@ -225,9 +228,40 @@ void ChatWindow::updatePinnedPreview(const Conversation* chat) {
 void ChatWindow::showMessageMenu(const QPoint& position) {
     std::unique_ptr<QMenu> menu(transcript_->createStandardContextMenu());
     const auto cursor = transcript_->cursorForPosition(position);
-    const auto id = cursor.blockFormat().property(messageIdProperty).toLongLong();
-    const auto* message = findMessage(id);
-    if (signedIn_ && connection_.supportsChatActions() && message && !message->deleted) {
+    bool validRow = false;
+    const auto row = cursor.blockFormat().property(messageRowProperty).toInt(&validRow);
+    const auto chat = chats_.constFind(activeChat_);
+    const auto* message = validRow && chat != chats_.cend() && row >= 0 && row < chat->messages.size()
+        ? &chat->messages.at(row) : nullptr;
+    const auto id = message ? message->id : 0;
+    if (signedIn_ && message && !message->deleted) {
+        menu->addSeparator();
+        const auto text = message->attachmentCaption.isEmpty() ? message->body : message->attachmentCaption;
+        menu->addAction(tr("Copy message"), this, [body = text] {
+            QApplication::clipboard()->setText(body);
+        });
+        if (message->attachmentId != 0 && connection_.supportsFiles()) {
+            menu->addAction(tr("Forward attachment…"), this, [this, attachment = message->attachmentId] {
+                forwardMessage(0, attachment);
+            })->setEnabled(!attachments_.isSending());
+        }
+    }
+    if (signedIn_ && id != 0 && !message->deleted) {
+        menu->addAction(tr("Reply"), this, [this, id, key = activeChat_] {
+            if (key == activeChat_ && findMessage(id)) {
+                chats_[key].replyTo = id;
+                refreshControls();
+                composer_->setFocus();
+            }
+        });
+        menu->addAction(tr("Delete for me"), this, [this, id] { hideMessage(id); });
+        if (message->sender == self_) {
+            menu->addAction(tr("Delete for everyone"), this, [this, id] {
+                request("DELETE " + QByteArray::number(id), {Command::remove, activeChat_, {}, id});
+            })->setEnabled(pending_.command == Command::none);
+        }
+    }
+    if (signedIn_ && connection_.supportsChatActions() && id != 0 && !message->deleted) {
         menu->addSeparator();
         const auto pin = message->pinned ? Command::unpin : Command::pin;
         const bool idle = pending_.command == Command::none;
@@ -243,9 +277,34 @@ void ChatWindow::showMessageMenu(const QPoint& position) {
         }
         reactions->addAction(tr("Remove my reaction"), this, [this, id] { sendMessageAction(id, Command::react, "-"); });
         reactions->setEnabled(idle);
-        menu->addAction(tr("Forward message…"), this, [this, id] { forwardText(id); })->setEnabled(idle);
+        menu->addAction(tr("Forward message…"), this, [this, id] { forwardMessage(id); })->setEnabled(idle);
     }
     menu->exec(transcript_->viewport()->mapToGlobal(position));
+}
+
+void ChatWindow::hideMessage(qint64 id) {
+    if (!signedIn_ || !findMessage(id)) {
+        return;
+    }
+    hiddenMessages_.insert(id);
+    if (id > 0 && !hiddenMessagesSetting_.isEmpty()) {
+        QStringList persisted;
+        for (const auto hidden : std::as_const(hiddenMessages_)) {
+            if (hidden > 0) {
+                persisted.append(QString::number(hidden));
+            }
+        }
+        QSettings().setValue(hiddenMessagesSetting_, persisted);
+    }
+    for (auto& chat : chats_) {
+        chat.messages.removeIf([id](const Message& entry) { return entry.id == id; });
+        if (chat.replyTo == id) {
+            chat.replyTo = 0;
+        }
+    }
+    history_.removeIf([id](const Message& entry) { return entry.id == id; });
+    refreshControls();
+    renderChat();
 }
 
 void ChatWindow::sendMessageAction(qint64 id, Command command, const QByteArray& reaction) {
@@ -282,14 +341,14 @@ void ChatWindow::chooseReaction(qint64 id) {
     }
 }
 
-void ChatWindow::forwardText(qint64 id) {
+void ChatWindow::forwardMessage(qint64 id, quint64 attachmentId) {
     const auto* original = findMessage(id);
-    if (!original || original->deleted) {
+    if (attachmentId == 0 && (!original || original->deleted)) {
         return;
     }
 
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Forward message"));
+    dialog.setWindowTitle(attachmentId == 0 ? tr("Forward message") : tr("Forward attachment"));
     dialog.setObjectName(QStringLiteral("forwardMessageDialog"));
     auto* form = new QFormLayout(&dialog);
     auto* recipientInput = new QLineEdit(&dialog);
@@ -298,9 +357,10 @@ void ChatWindow::forwardText(qint64 id) {
     form->addRow(tr("Recipient nickname"), recipientInput);
     auto* attribution = new QCheckBox(tr("Show original author"), &dialog);
     attribution->setObjectName(QStringLiteral("forwardAttribution"));
-    attribution->setChecked(!original->forwardedAnonymously);
-    attribution->setEnabled(!original->forwardedAnonymously);
-    if (connection_.supportsExtendedChatActions()) {
+    const bool anonymous = original && original->forwardedAnonymously;
+    attribution->setChecked(!anonymous);
+    attribution->setEnabled(!anonymous);
+    if (attachmentId == 0 && connection_.supportsExtendedChatActions()) {
         form->addRow(attribution);
     } else {
         attribution->hide();
@@ -311,8 +371,7 @@ void ChatWindow::forwardText(qint64 id) {
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     recipientInput->setFocus();
 
-    if (dialog.exec() != QDialog::Accepted || !signedIn_ || !connection_.supportsChatActions() ||
-        pending_.command != Command::none) {
+    if (dialog.exec() != QDialog::Accepted || !signedIn_) {
         return;
     }
     const auto recipient = recipientInput->text().trimmed();
@@ -321,6 +380,14 @@ void ChatWindow::forwardText(qint64 id) {
         return;
     }
     const auto target = ensureChat(recipient, false);
+    if (attachmentId != 0) {
+        sidebar_->setCurrentItem(chats_[target].entry);
+        attachments_.forwardFile(attachmentId, target);
+        return;
+    }
+    if (!connection_.supportsChatActions() || pending_.command != Command::none) {
+        return;
+    }
     auto wire = "FORWARD " + recipient.toLatin1() + ' ' + QByteArray::number(id);
     if (!attribution->isChecked() && connection_.supportsExtendedChatActions()) {
         wire += " anonymous";

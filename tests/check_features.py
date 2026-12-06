@@ -282,6 +282,18 @@ class FeatureTest(unittest.TestCase):
             self.assertEqual(cara.line(), f"FILE CANCEL {file_id}")
             self.assertEqual(alice.line(), f"ERR FILE_PEER_LOST {file_id}")
 
+            self.assertEqual(alice.exchange("CAPS FILES2"), "OK CAPS FILES2")
+            larger = 5 * 1024 * 1024 + 1
+            caption = base64.b64encode("Подпись".encode()).decode()
+            self.assertEqual(alice.exchange(f"FILE BEGIN USER bob {larger} {name}"), "ERR FILE_RECIPIENT_LIMIT")
+            self.assertEqual(alice.exchange(f"FILE BEGIN USER bob 0 {name} {caption}"), "ERR FILE_RECIPIENT_LIMIT")
+            self.assertEqual(bob.exchange("CAPS FILES2"), "OK CAPS FILES2")
+            self.assertEqual(alice.exchange(f"FILE BEGIN USER bob {10 * 1024 * 1024 + 1} {name}"), "ERR FILE_INVALID")
+            file_id = alice.exchange(f"FILE BEGIN USER bob {larger} {name} {caption}").split()[-1]
+            self.assertEqual(bob.line(), f"FILE START {file_id} alice - {larger} {name} {caption}")
+            self.assertEqual(alice.exchange(f"FILE CANCEL {file_id}"), f"OK FILE CANCEL {file_id}")
+            self.assertEqual(bob.line(), f"FILE CANCEL {file_id}")
+
     def test_terminal_reconnects_after_server_restart(self):
         port = free_port()
         with ExitStack() as stack:

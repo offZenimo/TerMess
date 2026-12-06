@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QList>
 #include <QMainWindow>
+#include <QSet>
 #include <QString>
 #include <QTextFormat>
 
@@ -48,6 +49,7 @@ private:
         QByteArray recipientReaction{};
         QString forwardedFrom{};
         bool forwardedAnonymously = false;
+        QString attachmentCaption{};
     };
 
     struct Conversation {
@@ -56,6 +58,7 @@ private:
         QListWidgetItem* entry = nullptr;
         QList<Message> messages;
         QString draft;
+        qint64 replyTo = 0;
         bool historyLoaded = false;
         unsigned unread = 0;
     };
@@ -66,8 +69,9 @@ private:
     };
 
     static constexpr int messageIdProperty = QTextFormat::UserProperty + 1;
+    static constexpr int messageRowProperty = QTextFormat::UserProperty + 2;
 
-    enum class Command { none, send, join, leave, history, read, pin, unpin, react, forward };
+    enum class Command { none, send, join, leave, history, read, pin, unpin, react, forward, remove };
     struct Request {
         Command command = Command::none;
         QString chat;
@@ -101,18 +105,20 @@ private:
     void rebuildSearch(bool selectFirst);
     void selectSearchMatch(int row, bool reveal);
     void showMessageMenu(const QPoint& position);
+    void hideMessage(qint64 id);
     void showPinnedMessages();
     void updatePinnedPreview(const Conversation* chat);
     void jumpToMessage(qint64 id);
     void sendMessageAction(qint64 id, Command command, const QByteArray& reaction = {});
-    void forwardText(qint64 id);
+    void forwardMessage(qint64 id, quint64 attachmentId = 0);
     void chooseReaction(qint64 id);
     void openMessageLink(const QUrl& link);
     void applyMessageDetails(const QByteArray& fields);
     void chooseAttachment();
     void saveAttachment(const QUrl& link);
+    void previewAttachment(quint64 id);
     void showAttachment(const QString& chat, const QString& sender, const QString& name,
-                        qint64 size, quint64 id);
+                        const QString& caption, qint64 size, quint64 id);
     void handleResponse(const QByteArray& line);
     void handleMessage(const QByteArray& command, const QByteArray& fields);
     void handleState(qint64 id, const QByteArray& status);
@@ -143,6 +149,9 @@ private:
     qint64 pinnedPreviewId_ = 0;
     QString activeChat_;
     QString self_;
+    QString hiddenMessagesSetting_;
+    QSet<qint64> hiddenMessages_;
+    QHash<quint64, QString> savedAttachments_;
     Request pending_;
     bool account_ = false;
     bool signedIn_ = false;
@@ -181,6 +190,8 @@ private:
     QLabel* feedback_;
     QTextBrowser* transcript_ = nullptr;
     QWidget* composerBar_;
+    QWidget* replyBar_;
+    QPushButton* replyPreview_;
     QLineEdit* composer_;
     QPushButton* send_;
     QPushButton* attach_;

@@ -483,6 +483,10 @@ void Chat::handle(Client& client, std::string_view line) {
             client.chatActions = true;
             client.chatActions2 = true;
             client.queue("OK CAPS CHAT_ACTIONS2");
+        } else if (line == "CAPS FILES2") {
+            client.fileSupport = true;
+            client.extendedFiles = true;
+            client.queue("OK CAPS FILES2");
         } else if (command == "FORWARD") {
             forwardMessage(client, args);
         } else if (command == "PIN" || command == "UNPIN" || command == "REACT") {
