@@ -99,13 +99,17 @@ void DesktopTest::clientShowsSignInErrorAndCanRetry() {
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
     ChatWindow window;
+    auto* mode = widget<QLabel>(window, "networkMode");
+    QCOMPARE(mode->text(), QStringLiteral("Disconnected"));
     login(window, server.serverPort(), QStringLiteral("alice"));
+    QCOMPARE(mode->text(), QStringLiteral("TCP · Connecting"));
     QTRY_VERIFY(server.hasPendingConnections());
     auto* first = server.nextPendingConnection();
     QTRY_VERIFY(first->canReadLine());
     first->write("ERR NAME_IN_USE\n");
     auto* button = widget<QPushButton>(window, "connectButton");
     QTRY_VERIFY(button->isEnabled());
+    QCOMPARE(mode->text(), QStringLiteral("Disconnected"));
 
     button->click();
     QTRY_VERIFY(server.hasPendingConnections());
@@ -115,6 +119,7 @@ void DesktopTest::clientShowsSignInErrorAndCanRetry() {
     next->write("OK NAME\nMSG bob hello\n");
     auto* chats = widget<QListWidget>(window, "chatList");
     QTRY_COMPARE(chats->count(), 1);
+    QCOMPARE(mode->text(), QStringLiteral("TCP · This computer"));
     chats->setCurrentRow(0);
     auto* transcript = widget<QTextEdit>(window, "transcript");
     QVERIFY(transcript->toPlainText().contains(QStringLiteral("hello")));

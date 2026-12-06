@@ -3,7 +3,28 @@
 #include "protocol.hpp"
 
 #include <QHostAddress>
+#include <QNetworkInterface>
 #include <QNetworkProxy>
+
+namespace {
+
+ServerConnection::Mode tcpMode(const QHostAddress& source, const QHostAddress& peer) {
+    using Mode = ServerConnection::Mode;
+    if (peer.isLoopback() || peer == source) {
+        return Mode::loopback;
+    }
+    for (const auto& interface : QNetworkInterface::allInterfaces()) {
+        for (const auto& entry : interface.addressEntries()) {
+            const int prefix = entry.prefixLength();
+            if (entry.ip() == source && prefix > 0 && peer.isInSubnet(source, prefix)) {
+                return Mode::lan;
+            }
+        }
+    }
+    return Mode::network;
+}
+
+}  // namespace
 
 ServerConnection::ServerConnection(QObject* parent) : QObject(parent) {
     socket_.setProxy(QNetworkProxy::NoProxy);
@@ -45,6 +66,7 @@ void ServerConnection::open(const QHostAddress& address, quint16 port, const QBy
     }
     login_ = key.isEmpty() ? "NAME " + nickname + '\n' : "AUTH " + nickname + ' ' + key + '\n';
     phase_ = Phase::signingIn;
+    setMode(Mode::connecting);
     timeout_.start(5000);
     socket_.connectToHost(address, port);
 }
@@ -81,6 +103,7 @@ void ServerConnection::receiveLines() {
         } else if (line == "OK NAME") {
             phase_ = Phase::active;
             timeout_.stop();
+            setMode(tcpMode(socket_.localAddress(), socket_.peerAddress()));
             emit signedIn();
         } else {
             const QString reason = line.startsWith("ERR ")
@@ -95,6 +118,13 @@ void ServerConnection::receiveLines() {
     }
 }
 
+void ServerConnection::setMode(Mode mode) {
+    if (mode_ != mode) {
+        mode_ = mode;
+        emit modeChanged(mode_);
+    }
+}
+
 void ServerConnection::stop(const QString& reason) {
     if (phase_ == Phase::idle) {
         return;
@@ -103,5 +133,6 @@ void ServerConnection::stop(const QString& reason) {
     timeout_.stop();
     login_.clear();
     socket_.abort();
+    setMode(Mode::offline);
     emit closed(reason);
 }

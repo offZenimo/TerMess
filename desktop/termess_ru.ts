@@ -227,7 +227,31 @@
             <source>You</source>
             <translation>Вы</translation>
         </message>
-    </context>
+    <message>
+        <source>Network mode</source>
+        <translation>Режим соединения</translation>
+    </message>
+    <message>
+        <source>Disconnected</source>
+        <translation>Нет соединения</translation>
+    </message>
+    <message>
+        <source>TCP · Connecting</source>
+        <translation>TCP · Подключение</translation>
+    </message>
+    <message>
+        <source>TCP · This computer</source>
+        <translation>TCP · Этот компьютер</translation>
+    </message>
+    <message>
+        <source>TCP · Local network</source>
+        <translation>TCP · Локальная сеть</translation>
+    </message>
+    <message>
+        <source>TCP · Network</source>
+        <translation>TCP · Сеть</translation>
+    </message>
+</context>
     <context>
         <name>ServerConnection</name>
         <message>
