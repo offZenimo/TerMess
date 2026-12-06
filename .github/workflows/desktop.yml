@@ -60,3 +60,14 @@ jobs:
           name: termess-bluetooth-windows-x64
           path: build-desktop/Release/termess-client.exe
           if-no-files-found: error
+      - name: Package macOS desktop
+        if: runner.os == 'macOS'
+        run: |
+          macdeployqt build-desktop/termess-desktop.app
+          ditto -c -k --sequesterRsrc --keepParent build-desktop/termess-desktop.app termess-desktop-macos.zip
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: termess-desktop-macos-${{ runner.arch }}
+          path: termess-desktop-macos.zip
+          if-no-files-found: error
