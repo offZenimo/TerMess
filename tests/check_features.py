@@ -33,11 +33,12 @@ def serve(port, *args):
     with subprocess.Popen(
         [BIN / "termess-server", str(port), *map(str, args)],
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.STDOUT,
     ) as process:
         try:
             assert select.select([process.stdout], [], [], TIMEOUT)[0], "Server did not start"
-            assert process.stdout.readline().startswith(b"Listening on "), "Server failed to start"
+            startup = process.stdout.readline()
+            assert startup.startswith(b"Listening on "), f"Server failed to start: {startup.decode(errors='replace').strip()}"
             yield process
         finally:
             stop(process)
@@ -100,7 +101,7 @@ class FeatureTest(unittest.TestCase):
     def test_account_profiles_history_and_owner_checks_survive_restart(self):
         port = free_port()
         with tempfile.TemporaryDirectory() as directory:
-            database = pathlib.Path(directory) / "messages.db"
+            database = pathlib.Path(directory).resolve() / "messages.db"
             with serve(port, HOST, 64, database), ExitStack() as stack:
                 alice, bob, guest = (Peer(stack, port) for _ in range(3))
                 self.assertEqual(alice.exchange("AUTH alice " + "a" * 64), "OK NAME")
@@ -179,7 +180,7 @@ class FeatureTest(unittest.TestCase):
     def test_terminal_device_key_and_delivery_receipt(self):
         port = free_port()
         with tempfile.TemporaryDirectory() as directory, serve(
-            port, HOST, 16, pathlib.Path(directory) / "messages.db"
+            port, HOST, 16, pathlib.Path(directory).resolve() / "messages.db"
         ), ExitStack() as stack:
             key = pathlib.Path(directory) / "bob.key"
             key.write_text("b" * 64 + "\n")

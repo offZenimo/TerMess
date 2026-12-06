@@ -1,3 +1,4 @@
+#include "options.hpp"
 #include "protocol.hpp"
 #include "transport.hpp"
 

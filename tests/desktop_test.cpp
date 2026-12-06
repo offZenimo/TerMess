@@ -1,0 +1,200 @@
+#include "chat_window.hpp"
+#include "server_connection.hpp"
+
+#include <QAction>
+#include <QApplication>
+#include <QDir>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QProcess>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QSpinBox>
+#include <QTcpServer>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTextEdit>
+
+namespace {
+
+template <typename Widget>
+Widget* widget(ChatWindow& window, const char* name) {
+    auto* found = window.findChild<Widget*>(QString::fromLatin1(name));
+    Q_ASSERT(found);
+    return found;
+}
+
+void login(ChatWindow& window, quint16 port, const QString& name, const QString& key = {}) {
+    window.show();
+    widget<QSpinBox>(window, "port")->setValue(port);
+    widget<QLineEdit>(window, "nickname")->setText(name);
+    widget<QLineEdit>(window, "deviceKey")->setText(key);
+    widget<QPushButton>(window, "connectButton")->click();
+}
+
+void openDialog(ChatWindow& window, const char* button, const QString& value) {
+    QTimer::singleShot(0, &window, [value] {
+        auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        if (dialog) {
+            dialog->setTextValue(value);
+            dialog->accept();
+        }
+    });
+    widget<QPushButton>(window, button)->click();
+}
+
+void sendMessage(ChatWindow& window, const QString& text) {
+    widget<QLineEdit>(window, "composer")->setText(text);
+    widget<QPushButton>(window, "sendButton")->click();
+}
+
+}  // namespace
+
+class DesktopTest final : public QObject {
+    Q_OBJECT
+
+private slots:
+    void receivesFragmentedFramesAndRejectsOversizedResponse();
+    void clientShowsSignInErrorAndCanRetry();
+    void chatsWithExistingServer();
+};
+
+void DesktopTest::receivesFragmentedFramesAndRejectsOversizedResponse() {
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    ServerConnection connection;
+    QSignalSpy signedIn(&connection, &ServerConnection::signedIn);
+    QSignalSpy frames(&connection, &ServerConnection::response);
+    QSignalSpy closed(&connection, &ServerConnection::closed);
+    connection.open(QHostAddress::LocalHost, server.serverPort(), "alice", {});
+    QTRY_VERIFY(server.hasPendingConnections());
+    auto* peer = server.nextPendingConnection();
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("NAME alice\n"));
+
+    QSignalSpy bytesWritten(peer, &QTcpSocket::bytesWritten);
+    peer->write("OK NA");
+    QTRY_COMPARE(bytesWritten.size(), 1);
+    QCOMPARE(signedIn.size(), 0);
+    peer->write("ME\r\nMSG bob first\nMSG");
+    QTRY_COMPARE(signedIn.size(), 1);
+    QTRY_COMPARE(frames.size(), 1);
+    QCOMPARE(frames.at(0).at(0).toByteArray(), QByteArray("MSG bob first"));
+
+    QVERIFY(!connection.send("POST room text\nQUIT"));
+    QVERIFY(connection.send("SEND2 bob hello"));
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("SEND2 bob hello\n"));
+
+    peer->write(" bob second\n");
+    QTRY_COMPARE(frames.size(), 2);
+    QCOMPARE(frames.at(1).at(0).toByteArray(), QByteArray("MSG bob second"));
+    peer->write(QByteArray(4096, 'x'));
+    QTRY_COMPARE(closed.size(), 1);
+}
+
+void DesktopTest::clientShowsSignInErrorAndCanRetry() {
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    ChatWindow window;
+    login(window, server.serverPort(), QStringLiteral("alice"));
+    QTRY_VERIFY(server.hasPendingConnections());
+    auto* first = server.nextPendingConnection();
+    QTRY_VERIFY(first->canReadLine());
+    first->write("ERR NAME_IN_USE\n");
+    auto* button = widget<QPushButton>(window, "connectButton");
+    QTRY_VERIFY(button->isEnabled());
+
+    button->click();
+    QTRY_VERIFY(server.hasPendingConnections());
+    auto* next = server.nextPendingConnection();
+    QTRY_VERIFY(next->canReadLine());
+    QCOMPARE(next->readLine(), QByteArray("NAME alice\n"));
+    next->write("OK NAME\nMSG bob hello\n");
+    auto* chats = widget<QListWidget>(window, "chatList");
+    QTRY_COMPARE(chats->count(), 1);
+    chats->setCurrentRow(0);
+    auto* transcript = widget<QTextEdit>(window, "transcript");
+    QVERIFY(transcript->toPlainText().contains(QStringLiteral("hello")));
+
+    window.resize(440, 520);
+    QTRY_VERIFY(!chats->isVisible());
+    QTRY_VERIFY(transcript->width() >= 400);
+    widget<QPushButton>(window, "toggleChats")->click();
+    QVERIFY(chats->isVisible());
+}
+
+void DesktopTest::chatsWithExistingServer() {
+    const auto executable = qEnvironmentVariable("TERMESS_TEST_SERVER");
+    if (executable.isEmpty()) {
+        QSKIP("Set TERMESS_TEST_SERVER to the existing server binary to test SQLite and rooms.");
+    }
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto canonicalDirectory = QDir(directory.path()).canonicalPath();
+    QVERIFY(!canonicalDirectory.isEmpty());
+    const QDir databaseDirectory(canonicalDirectory);
+    QTcpServer portPicker;
+    QVERIFY(portPicker.listen(QHostAddress::LocalHost, 0));
+    const auto port = portPicker.serverPort();
+    portPicker.close();
+
+    QProcess server;
+    server.setProcessChannelMode(QProcess::MergedChannels);
+    server.start(executable, {QString::number(port), QStringLiteral("127.0.0.1"),
+        QStringLiteral("16"), databaseDirectory.filePath(QStringLiteral("test.sqlite"))});
+    QVERIFY(server.waitForStarted());
+    QByteArray startup;
+    auto ready = [&] {
+        startup += server.readAll();
+        return startup.contains("Listening on");
+    };
+    QTRY_VERIFY2(ready(), startup.constData());
+
+    ChatWindow alice;
+    ChatWindow bob;
+    const auto aliceKey = QString(64, QLatin1Char('a'));
+    const auto bobKey = QString(64, QLatin1Char('b'));
+    login(alice, port, QStringLiteral("alice"), aliceKey);
+    login(bob, port, QStringLiteral("bob"), bobKey);
+    QTRY_VERIFY(widget<QPushButton>(alice, "newChat")->isVisible());
+    QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isVisible());
+    openDialog(alice, "newChat", QStringLiteral("bob"));
+    auto* aliceSend = widget<QPushButton>(alice, "sendButton");
+    QTRY_VERIFY(aliceSend->isVisible() && aliceSend->isEnabled());
+
+    const auto text = QStringLiteral("Привет, Bob! <b>Текст</b>");
+    sendMessage(alice, text);
+    auto* bobsChats = widget<QListWidget>(bob, "chatList");
+    QTRY_COMPARE(bobsChats->count(), 1);
+    bobsChats->setCurrentRow(0);
+    auto* bobsTranscript = widget<QTextEdit>(bob, "transcript");
+    QTRY_VERIFY(bobsTranscript->toPlainText().contains(text));
+    QTRY_VERIFY(widget<QLineEdit>(alice, "composer")->text().isEmpty());
+
+    QTRY_VERIFY(widget<QPushButton>(bob, "joinRoom")->isEnabled());
+    openDialog(alice, "joinRoom", QStringLiteral("team"));
+    openDialog(bob, "joinRoom", QStringLiteral("team"));
+    QTRY_COMPARE(bobsChats->count(), 2);
+    auto* alicesChats = widget<QListWidget>(alice, "chatList");
+    QTRY_COMPARE(alicesChats->count(), 2);
+    sendMessage(alice, QStringLiteral("Hello room"));
+    QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("Hello room")));
+
+    auto* disconnect = bob.findChild<QAction*>(QStringLiteral("disconnectAction"));
+    QVERIFY(disconnect);
+    disconnect->trigger();
+    ChatWindow restored;
+    login(restored, port, QStringLiteral("bob"), bobKey);
+    QTRY_VERIFY(widget<QPushButton>(restored, "newChat")->isVisible());
+    openDialog(restored, "newChat", QStringLiteral("alice"));
+    QTRY_VERIFY(widget<QTextEdit>(restored, "transcript")->toPlainText().contains(text));
+
+    server.terminate();
+    QVERIFY(server.waitForFinished());
+}
+
+QTEST_MAIN(DesktopTest)
+#include "desktop_test.moc"

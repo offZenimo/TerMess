@@ -1,0 +1,270 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="ru_RU">
+    <context>
+        <name>ChatWindow</name>
+        <message>
+            <source> (%1 unread)</source>
+            <translation> (новых: %1)</translation>
+        </message>
+        <message>
+            <source> · Reply to #%1</source>
+            <translation> · Ответ на #%1</translation>
+        </message>
+        <message>
+            <source>&amp;Chat</source>
+            <translation>&amp;Чат</translation>
+        </message>
+        <message>
+            <source>&amp;Nickname</source>
+            <translation>Н&amp;ик</translation>
+        </message>
+        <message>
+            <source>&amp;Port</source>
+            <translation>&amp;Порт</translation>
+        </message>
+        <message>
+            <source>&amp;Server IPv4</source>
+            <translation>IPv4 &amp;сервера</translation>
+        </message>
+        <message>
+            <source>&amp;View</source>
+            <translation>&amp;Вид</translation>
+        </message>
+        <message>
+            <source>Chat list</source>
+            <translation>Список чатов</translation>
+        </message>
+        <message>
+            <source>Chats</source>
+            <translation>Чаты</translation>
+        </message>
+        <message>
+            <source>Connect</source>
+            <translation>Подключиться</translation>
+        </message>
+        <message>
+            <source>Connecting…</source>
+            <translation>Подключение…</translation>
+        </message>
+        <message>
+            <source>Conversation messages</source>
+            <translation>Сообщения в чате</translation>
+        </message>
+        <message>
+            <source>Dark</source>
+            <translation>Тёмная</translation>
+        </message>
+        <message>
+            <source>Delivered</source>
+            <translation>Доставлено</translation>
+        </message>
+        <message>
+            <source>Device &amp;key</source>
+            <translation>К&amp;люч устройства</translation>
+        </message>
+        <message>
+            <source>Disconnect</source>
+            <translation>Отключиться</translation>
+        </message>
+        <message>
+            <source>Enter a nickname and a numeric IPv4 address.</source>
+            <translation>Введите ник и IPv4-адрес цифрами.</translation>
+        </message>
+        <message>
+            <source>Hide chats</source>
+            <translation>Скрыть чаты</translation>
+        </message>
+        <message>
+            <source>Join room</source>
+            <translation>Войти в комнату</translation>
+        </message>
+        <message>
+            <source>Language on next launch</source>
+            <translation>Язык при следующем запуске</translation>
+        </message>
+        <message>
+            <source>Leave a room before joining another one.</source>
+            <translation>Выйдите из одной из комнат, прежде чем войти в новую.</translation>
+        </message>
+        <message>
+            <source>Leave empty for guest access</source>
+            <translation>Оставьте пустым для входа гостем</translation>
+        </message>
+        <message>
+            <source>Leave room</source>
+            <translation>Выйти из комнаты</translation>
+        </message>
+        <message>
+            <source>Light</source>
+            <translation>Светлая</translation>
+        </message>
+        <message>
+            <source>Message</source>
+            <translation>Сообщение</translation>
+        </message>
+        <message>
+            <source>Message deleted</source>
+            <translation>Сообщение удалено</translation>
+        </message>
+        <message>
+            <source>Message field</source>
+            <translation>Поле сообщения</translation>
+        </message>
+        <message>
+            <source>Messages</source>
+            <translation>Сообщения</translation>
+        </message>
+        <message>
+            <source>Minimize to tray</source>
+            <translation>Свернуть в трей</translation>
+        </message>
+        <message>
+            <source>New chat</source>
+            <translation>Новый чат</translation>
+        </message>
+        <message>
+            <source>New chat by nickname</source>
+            <translation>Новый чат по нику</translation>
+        </message>
+        <message>
+            <source>No messages yet.</source>
+            <translation>Сообщений пока нет.</translation>
+        </message>
+        <message>
+            <source>Open a chat by nickname or join a room.</source>
+            <translation>Откройте чат по нику или войдите в комнату.</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>Выйти</translation>
+        </message>
+        <message>
+            <source>Read</source>
+            <translation>Прочитано</translation>
+        </message>
+        <message>
+            <source>Recipient nickname</source>
+            <translation>Ник собеседника</translation>
+        </message>
+        <message>
+            <source>Restore TerMess</source>
+            <translation>Открыть TerMess</translation>
+        </message>
+        <message>
+            <source>Room name</source>
+            <translation>Имя комнаты</translation>
+        </message>
+        <message>
+            <source>Send</source>
+            <translation>Отправить</translation>
+        </message>
+        <message>
+            <source>Send a single line of text.</source>
+            <translation>Сообщение должно быть в одну строку.</translation>
+        </message>
+        <message>
+            <source>Sent</source>
+            <translation>Отправлено</translation>
+        </message>
+        <message>
+            <source>Server rejected the request (%1).</source>
+            <translation>Сервер отклонил запрос (%1).</translation>
+        </message>
+        <message>
+            <source>Show chats</source>
+            <translation>Показать чаты</translation>
+        </message>
+        <message>
+            <source>Show or hide the chat list</source>
+            <translation>Показать или скрыть список чатов</translation>
+        </message>
+        <message>
+            <source>Signed in as %1</source>
+            <translation>Вы вошли как %1</translation>
+        </message>
+        <message>
+            <source>System</source>
+            <translation>Системная</translation>
+        </message>
+        <message>
+            <source>Text size</source>
+            <translation>Размер текста</translation>
+        </message>
+        <message>
+            <source>The recipient is offline.</source>
+            <translation>Собеседник не в сети.</translation>
+        </message>
+        <message>
+            <source>The server did not finish the request. Reconnect to continue.</source>
+            <translation>Сервер не завершил запрос. Подключитесь снова.</translation>
+        </message>
+        <message>
+            <source>Theme</source>
+            <translation>Тема</translation>
+        </message>
+        <message>
+            <source>This action requires an account.</source>
+            <translation>Для этого действия нужен аккаунт.</translation>
+        </message>
+        <message>
+            <source>This message exceeds the server's UTF-8 length limit.</source>
+            <translation>Сообщение превышает допустимую длину в UTF-8.</translation>
+        </message>
+        <message>
+            <source>Use 1–24 Latin letters, digits or underscores.</source>
+            <translation>Введите от 1 до 24 латинских букв, цифр или знаков подчёркивания.</translation>
+        </message>
+        <message>
+            <source>Use a 64-digit lowercase hex key with server 127.0.0.1.</source>
+            <translation>Введите 64 символа 0–9 и a–f. Адрес сервера должен быть 127.0.0.1.</translation>
+        </message>
+        <message>
+            <source>Write a message</source>
+            <translation>Написать сообщение</translation>
+        </message>
+        <message>
+            <source>You</source>
+            <translation>Вы</translation>
+        </message>
+    </context>
+    <context>
+        <name>ServerConnection</name>
+        <message>
+            <source>Connection closed.</source>
+            <translation>Соединение закрыто.</translation>
+        </message>
+        <message>
+            <source>Could not send the command.</source>
+            <translation>Не удалось отправить команду.</translation>
+        </message>
+        <message>
+            <source>Could not send the sign-in request.</source>
+            <translation>Не удалось отправить запрос на вход.</translation>
+        </message>
+        <message>
+            <source>Disconnected.</source>
+            <translation>Вы отключились.</translation>
+        </message>
+        <message>
+            <source>Invalid nickname or device key. Account sign-in requires 127.0.0.1.</source>
+            <translation>Недопустимый ник или ключ. Для входа в аккаунт используйте 127.0.0.1.</translation>
+        </message>
+        <message>
+            <source>Sign-in rejected (%1).</source>
+            <translation>Сервер отклонил вход (%1).</translation>
+        </message>
+        <message>
+            <source>The server did not respond.</source>
+            <translation>Сервер не ответил.</translation>
+        </message>
+        <message>
+            <source>The server response exceeded the protocol limit.</source>
+            <translation>Ответ сервера превышает допустимую длину.</translation>
+        </message>
+        <message>
+            <source>Unexpected sign-in response.</source>
+            <translation>Неожиданный ответ сервера при входе.</translation>
+        </message>
+    </context>
+</TS>
