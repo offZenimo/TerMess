@@ -47,6 +47,22 @@ add_library(termess-desktop-ui STATIC
 target_include_directories(termess-desktop-ui PUBLIC desktop PRIVATE src)
 target_link_libraries(termess-desktop-ui PUBLIC Qt6::Widgets Qt6::Network)
 
+if(WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(termess-desktop-ui PRIVATE desktop/bluetooth_dialog.cpp desktop/bluetooth_dialog.hpp)
+    target_compile_definitions(termess-desktop-ui PRIVATE TERMESS_DESKTOP_BLUETOOTH)
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(termess-bluetooth src/bluetooth_main.cpp src/bluetooth.cpp src/bluetooth_nearby.cpp)
+    find_path(TERMESS_BLUEZ_INCLUDE bluetooth/hci_lib.h)
+    find_library(TERMESS_BLUEZ_LIBRARY bluetooth)
+    if(TERMESS_BLUEZ_INCLUDE AND TERMESS_BLUEZ_LIBRARY)
+        target_include_directories(termess-bluetooth PRIVATE "${TERMESS_BLUEZ_INCLUDE}")
+        target_link_libraries(termess-bluetooth PRIVATE "${TERMESS_BLUEZ_LIBRARY}")
+        target_compile_definitions(termess-bluetooth PRIVATE TERMESS_BLUEZ_DISCOVERY)
+    endif()
+endif()
+
 qt_add_executable(termess-desktop desktop/main.cpp)
 set_target_properties(termess-desktop PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)
 target_link_libraries(termess-desktop PRIVATE termess-desktop-ui)
@@ -56,6 +72,19 @@ qt_add_translations(termess-desktop
     RESOURCE_PREFIX "/i18n"
 )
 
+if(APPLE)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Bluetooth)
+    target_sources(termess-desktop PRIVATE desktop/bluetooth_macos.cpp desktop/bluetooth_macos.hpp)
+    target_include_directories(termess-desktop PRIVATE src)
+    target_link_libraries(termess-desktop PRIVATE Qt6::Bluetooth)
+    set_target_properties(termess-desktop PROPERTIES
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/desktop/Info.plist.in")
+endif()
+if(WIN32)
+    add_dependencies(termess-desktop termess-client)
+elseif(TARGET termess-bluetooth)
+    add_dependencies(termess-desktop termess-bluetooth)
+endif()
 
 if(BUILD_TESTING)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)

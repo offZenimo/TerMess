@@ -14,8 +14,8 @@ enum class Result { running, closed, error };
 template<class Send>
 class Conversation {
 public:
-    Conversation(std::string name, bool host, Send send)
-        : name(std::move(name)), host(host), approved(!host), send(send) {
+    Conversation(std::string name, bool host, Send send, bool control = false)
+        : name(std::move(name)), host(host), approved(!host), send(send), control(control) {
         std::cout << (host ? "Type /accept or /reject." : "Waiting for approval. Type /quit to cancel.") << std::endl;
     }
 
@@ -32,9 +32,15 @@ public:
                     return Result::error;
                 peer = line.substr(5);
                 if (!host && !send("NAME " + name)) return Result::error;
-                std::cout << "Chat with " << peer << ". Type text or /quit." << std::endl;
+                if (control)
+                    std::cout << "READY " << peer << std::endl;
+                else
+                    std::cout << "Chat with " << peer << ". Type text or /quit." << std::endl;
             } else {
-                std::cout << peer << ": " << line << std::endl;
+                if (control)
+                    std::cout << "MESSAGE " << line << std::endl;
+                else
+                    std::cout << peer << ": " << line << std::endl;
             }
             line.clear();
         }
@@ -42,6 +48,11 @@ public:
     }
 
     Result input(const std::string& text) {
+        if (control && text.compare(0, 5, "/say ") == 0) {
+            const auto body = text.substr(5);
+            return !peer.empty() && !body.empty() && body.size() <= messageLimit && send(body)
+                ? Result::running : Result::error;
+        }
         if (text == "/quit" || (!approved && text == "/reject")) return Result::closed;
         if (!approved && text == "/accept") {
             approved = true;
@@ -58,6 +69,7 @@ private:
     bool host;
     bool approved;
     Send send;
+    bool control;
     std::string peer;
     std::string line;
 };

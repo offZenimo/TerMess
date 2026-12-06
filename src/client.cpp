@@ -1,3 +1,4 @@
+#include "bluetooth.hpp"
 #include "options.hpp"
 #include "protocol.hpp"
 #include "transport.hpp"
@@ -18,8 +19,6 @@
 #include <iostream>
 #include <sstream>
 #include <string>
-
-int bluetoothChat(const std::string& name, std::string_view target);
 
 namespace {
 
