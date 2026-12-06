@@ -119,6 +119,8 @@ void Chat::registerClient(Client& client, std::string_view command, std::string_
             client.queue("ERR AUTH_FAILED");
             return;
         }
+        const auto blocked = storage->blockedUsers(name);
+        client.blockedUsers.insert(blocked.begin(), blocked.end());
     } else if (storage != nullptr && !storage->profile(name).username.empty()) {
         client.queue("ERR AUTH_REQUIRED");
         return;
@@ -151,6 +153,14 @@ void Chat::sendPrivate(Client& client, std::string_view command, std::string_vie
     }
 
     auto* peer = findClient(recipient);
+    if (client.blockedUsers.find(recipient) != client.blockedUsers.end()) {
+        client.queue("ERR CONTACT_BLOCKED");
+        return;
+    }
+    if (blocksSender(peer, recipient, client.name)) {
+        client.queue("ERR RECIPIENT_OFFLINE");
+        return;
+    }
     const bool durable = client.authenticated && !storage->profile(recipient).username.empty();
     if (command == "SEND" && !durable) {
         if (peer == nullptr || !peer->queue("MSG " + client.name + " " + std::string(body))) {
@@ -346,6 +356,32 @@ void Chat::setPresence(Client& client, std::string_view value) {
     client.queue("OK STATUS");
 }
 
+bool Chat::blocksSender(const Client* peer, std::string_view recipient, std::string_view sender) const {
+    return peer ? peer->blockedUsers.find(sender) != peer->blockedUsers.end()
+                : storage != nullptr && storage->hasBlocked(recipient, sender);
+}
+
+void Chat::setBlocked(Client& client, std::string_view peer, bool blocked) {
+    if (!protocol::isValidName(peer) || peer == client.name) {
+        client.queue("ERR INVALID_BLOCK_TARGET");
+        return;
+    }
+    const auto entry = client.blockedUsers.find(peer);
+    if (blocked && entry == client.blockedUsers.end() && client.blockedUsers.size() >= protocol::maxBlockedUsers) {
+        client.queue("ERR BLOCK_LIST_FULL");
+        return;
+    }
+    if (client.authenticated) {
+        storage->setBlocked(client.name, peer, blocked);
+    }
+    if (blocked) {
+        client.blockedUsers.emplace(peer);
+    } else if (entry != client.blockedUsers.end()) {
+        client.blockedUsers.erase(entry);
+    }
+    client.queue(std::string(blocked ? "OK BLOCK " : "OK UNBLOCK ") + std::string(peer));
+}
+
 void Chat::search(Client& client, std::string_view prefix) {
     if (!hasContent(prefix) || prefix.size() > 64 || !cleanText(prefix)) {
         client.queue("ERR INVALID_QUERY");
@@ -499,6 +535,13 @@ void Chat::handle(Client& client, std::string_view line) {
             changeMessage(client, command, args);
         } else if (command == "STATUS") {
             setPresence(client, args);
+        } else if (command == "BLOCK" || command == "UNBLOCK") {
+            setBlocked(client, args, command == "BLOCK");
+        } else if (line == "BLOCKS") {
+            for (const auto& peer : client.blockedUsers) {
+                client.queue("BLOCKED " + peer);
+            }
+            client.queue("OK BLOCKS");
         } else if (command == "WHO" && protocol::isValidName(args)) {
             const auto* peer = findClient(args);
             client.queue("USER " + std::string(args) + " " + (peer == nullptr ? "offline" : peer->presence));

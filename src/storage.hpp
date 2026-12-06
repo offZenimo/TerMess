@@ -45,6 +45,9 @@ public:
     Profile profile(std::string_view username) const;
     void updateProfile(const Profile& profile);
     std::vector<std::string> findProfiles(std::string_view query) const;
+    std::vector<std::string> blockedUsers(std::string_view user) const;
+    bool hasBlocked(std::string_view owner, std::string_view peer) const;
+    void setBlocked(std::string_view owner, std::string_view peer, bool blocked);
     void insert(Message& message);
     Message findMessage(std::int64_t id) const;
     void update(const Message& message);

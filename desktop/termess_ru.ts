@@ -4,6 +4,66 @@
     <context>
         <name>ChatWindow</name>
         <message>
+            <source>Block user…</source>
+            <translation>Заблокировать пользователя…</translation>
+        </message>
+        <message>
+            <source>Blocked users…</source>
+            <translation>Заблокированные пользователи…</translation>
+        </message>
+        <message>
+            <source>Block user</source>
+            <translation>Заблокировать пользователя</translation>
+        </message>
+        <message>
+            <source>Nickname to block</source>
+            <translation>Ник пользователя для блокировки</translation>
+        </message>
+        <message>
+            <source>Blocked users</source>
+            <translation>Заблокированные пользователи</translation>
+        </message>
+        <message>
+            <source>Select a user to unblock</source>
+            <translation>Выберите пользователя для разблокировки</translation>
+        </message>
+        <message>
+            <source>Unblock</source>
+            <translation>Разблокировать</translation>
+        </message>
+        <message>
+            <source>Blocked %1.</source>
+            <translation>Пользователь %1 заблокирован.</translation>
+        </message>
+        <message>
+            <source>Unblocked %1.</source>
+            <translation>Пользователь %1 разблокирован.</translation>
+        </message>
+        <message>
+            <source>No blocked users.</source>
+            <translation>Заблокированных пользователей нет.</translation>
+        </message>
+        <message>
+            <source>Wait for the current request to finish.</source>
+            <translation>Дождитесь завершения текущего запроса.</translation>
+        </message>
+        <message>
+            <source>Enter another user's nickname.</source>
+            <translation>Введите ник другого пользователя.</translation>
+        </message>
+        <message>
+            <source>This server does not support blocked users.</source>
+            <translation>Этот сервер не поддерживает блокировку пользователей.</translation>
+        </message>
+        <message>
+            <source>Unblock this user before sending a message.</source>
+            <translation>Разблокируйте пользователя перед отправкой сообщения.</translation>
+        </message>
+        <message>
+            <source>The blocked users list is full.</source>
+            <translation>Список заблокированных пользователей заполнен.</translation>
+        </message>
+        <message>
             <source>Go to message</source>
             <translation>Перейти к сообщению</translation>
         </message>

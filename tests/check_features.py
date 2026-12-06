@@ -63,6 +63,35 @@ class Peer:
 
 
 class FeatureTest(unittest.TestCase):
+    def test_account_block_list_applies_to_text_and_files_after_restart(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as temp:
+            database = pathlib.Path(temp).resolve() / "blocklist.sqlite"
+            for restarting in (False, True):
+                with ExitStack() as stack:
+                    stack.enter_context(serve(port, HOST, 16, database))
+                    alice = Peer(stack, port)
+                    self.assertEqual(alice.exchange("AUTH alice " + "a" * 64), "OK NAME")
+                    if restarting:
+                        self.assertEqual(alice.exchange("SEND2 bob queued text"), "ERR RECIPIENT_OFFLINE")
+                    bob = Peer(stack, port)
+                    self.assertEqual(bob.exchange("AUTH bob " + "b" * 64), "OK NAME")
+                    if not restarting:
+                        self.assertEqual(bob.exchange("BLOCK bob"), "ERR INVALID_BLOCK_TARGET")
+                        self.assertEqual(bob.exchange("BLOCK alice"), "OK BLOCK alice")
+                    self.assertEqual(bob.exchange("BLOCKS"), "BLOCKED alice")
+                    self.assertEqual(bob.line(), "OK BLOCKS")
+                    self.assertEqual(alice.exchange("SEND2 bob hello"), "ERR RECIPIENT_OFFLINE")
+                    self.assertEqual(bob.exchange("SEND2 alice hello"), "ERR CONTACT_BLOCKED")
+                    self.assertEqual(alice.exchange("CAPS FILES"), "OK CAPS FILES")
+                    self.assertEqual(bob.exchange("CAPS FILES"), "OK CAPS FILES")
+                    self.assertEqual(alice.exchange("FILE BEGIN USER bob 0 ZmlsZQ=="), "ERR FILE_NO_RECIPIENT")
+                    if restarting:
+                        self.assertEqual(bob.exchange("UNBLOCK alice"), "OK UNBLOCK alice")
+                        self.assertEqual(bob.exchange("BLOCKS"), "OK BLOCKS")
+                        self.assertEqual(alice.exchange("SEND2 bob restored"), "STATE 1 SENT")
+                        self.assertEqual(bob.line(), "MSG2 1 alice 0 restored")
+
     def test_guest_receipts_group_presence_and_reply_authorization(self):
         port = free_port()
         with serve(port), ExitStack() as stack:

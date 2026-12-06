@@ -112,7 +112,7 @@ Storage::Storage(const char* path) {
         std::int64_t schema = 0;
         {
             Statement version(db, "PRAGMA user_version");
-            if (!version.next() || version.integer(0) < 0 || version.integer(0) > 2) {
+            if (!version.next() || version.integer(0) < 0 || version.integer(0) > 3) {
                 throw StorageError("Unsupported database schema");
             }
             schema = version.integer(0);
@@ -157,6 +157,18 @@ PRAGMA user_version=2;
 COMMIT;
 )SQL");
         }
+        if (schema < 3) {
+            execute(db, R"SQL(
+BEGIN;
+CREATE TABLE blocked_users (
+    owner TEXT NOT NULL REFERENCES accounts(username),
+    peer TEXT NOT NULL,
+    PRIMARY KEY (owner, peer)
+) WITHOUT ROWID;
+PRAGMA user_version=3;
+COMMIT;
+)SQL");
+        }
     } catch (...) {
         sqlite3_close(db);
         close(lockFile);
@@ -194,6 +206,31 @@ Profile Storage::profile(std::string_view username) const {
     Statement query(db, "SELECT username, display_name, bio, avatar FROM accounts WHERE username=?");
     query.bind(1, username);
     return query.next() ? Profile{query.string(0), query.string(1), query.string(2), query.string(3)} : Profile{};
+}
+
+std::vector<std::string> Storage::blockedUsers(std::string_view user) const {
+    Statement query(db, "SELECT peer FROM blocked_users WHERE owner=? ORDER BY peer");
+    query.bind(1, user);
+    std::vector<std::string> result;
+    while (query.next()) {
+        result.push_back(query.string(0));
+    }
+    return result;
+}
+
+bool Storage::hasBlocked(std::string_view owner, std::string_view peer) const {
+    Statement query(db, "SELECT 1 FROM blocked_users WHERE owner=? AND peer=?");
+    query.bind(1, owner);
+    query.bind(2, peer);
+    return query.next();
+}
+
+void Storage::setBlocked(std::string_view owner, std::string_view peer, bool blocked) {
+    Statement query(db, blocked ? "INSERT OR IGNORE INTO blocked_users (owner, peer) VALUES(?, ?)"
+                                : "DELETE FROM blocked_users WHERE owner=? AND peer=?");
+    query.bind(1, owner);
+    query.bind(2, peer);
+    query.next();
 }
 
 void Storage::updateProfile(const Profile& profile) {

@@ -360,6 +360,16 @@ void ChatWindow::buildMenus() {
             composer_->setFocus();
         }
     });
+    auto* blockUser = chat->addAction(tr("Block user…"), this, &ChatWindow::chooseUserToBlock);
+    auto* blockedUsers = chat->addAction(tr("Blocked users…"), this, [this] {
+        blockedUsers_.clear();
+        request("BLOCKS", {Command::blockedList, {}, {}, 0});
+    });
+    connect(chat, &QMenu::aboutToShow, this, [this, blockUser, blockedUsers] {
+        const auto enabled = signedIn_ && pending_.command == Command::none;
+        blockUser->setEnabled(enabled);
+        blockedUsers->setEnabled(enabled);
+    });
     chat->addAction(tr("Chat list"), QKeySequence(QStringLiteral("Ctrl+L")), this, [this] {
         if (signedIn_) {
             setSidebarVisible(true);
@@ -634,6 +644,7 @@ void ChatWindow::endSession(const QString& reason) {
     accountLabel_->hide();
     syncTray();
     attachments_.reset();
+    blockedUsers_.clear();
     savedAttachments_.clear();
     requestTimer_.stop();
     pending_ = {};
@@ -1089,6 +1100,10 @@ void ChatWindow::handleResponse(const QByteArray& line) {
                 message->status.clear();
             }
             finishRequest();
+        } else if (fields == "UNKNOWN_COMMAND" &&
+                   (pending_.command == Command::block || pending_.command == Command::unblock ||
+                    pending_.command == Command::blockedList)) {
+            finishRequest(tr("This server does not support blocked users."));
         } else {
             finishRequest(chatError(fields));
         }
@@ -1145,6 +1160,22 @@ void ChatWindow::handleResponse(const QByteArray& line) {
     } else if (pending_.command == Command::remove && line == "OK DELETE " + QByteArray::number(pending_.messageId)) {
         updateMessage("DELETED", QByteArray::number(pending_.messageId));
         finishRequest();
+    } else if (pending_.command == Command::block && line == "OK BLOCK " + pending_.body.toLatin1()) {
+        const auto nickname = pending_.body;
+        finishRequest();
+        feedback_->setText(tr("Blocked %1.").arg(nickname));
+    } else if (pending_.command == Command::unblock && line == "OK UNBLOCK " + pending_.body.toLatin1()) {
+        const auto nickname = pending_.body;
+        finishRequest();
+        feedback_->setText(tr("Unblocked %1.").arg(nickname));
+    } else if (pending_.command == Command::blockedList) {
+        if (command == "BLOCKED" && validName(QString::fromLatin1(fields)) &&
+            blockedUsers_.size() < static_cast<qsizetype>(protocol::maxBlockedUsers)) {
+            blockedUsers_.append(QString::fromLatin1(fields));
+        } else if (line == "OK BLOCKS") {
+            finishRequest();
+            QTimer::singleShot(0, this, &ChatWindow::showBlockedUsers);
+        }
     } else if (line == "OK JOIN " + pending_.chat.mid(1).toLatin1() && pending_.command == Command::join) {
         const auto key = ensureChat(pending_.chat.mid(1), true);
         sidebar_->setCurrentItem(chats_[key].entry);
@@ -1162,6 +1193,15 @@ void ChatWindow::handleResponse(const QByteArray& line) {
 }
 
 QString ChatWindow::chatError(const QByteArray& code) const {
+    if (code == "CONTACT_BLOCKED") {
+        return tr("Unblock this user before sending a message.");
+    }
+    if (code == "BLOCK_LIST_FULL") {
+        return tr("The blocked users list is full.");
+    }
+    if (code == "INVALID_BLOCK_TARGET") {
+        return tr("Enter another user's nickname.");
+    }
     if (code == "RECIPIENT_OFFLINE") {
         return tr("The recipient is offline.");
     }

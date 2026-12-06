@@ -90,6 +90,11 @@ void Chat::beginFile(Client& client, std::string_view args) {
         }
     } else {
         const auto* peer = findClient(target);
+        if (client.blockedUsers.find(target) != client.blockedUsers.end() ||
+            blocksSender(peer, target, client.name)) {
+            client.queue("ERR FILE_NO_RECIPIENT");
+            return;
+        }
         if (peer != nullptr && !peer->fileSupport) {
             client.queue("ERR FILE_UNSUPPORTED");
             return;

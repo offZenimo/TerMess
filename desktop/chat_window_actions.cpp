@@ -11,6 +11,7 @@
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -306,6 +307,48 @@ void ChatWindow::hideMessage(qint64 id) {
     history_.removeIf([id](const Message& entry) { return entry.id == id; });
     refreshControls();
     renderChat();
+}
+
+void ChatWindow::chooseUserToBlock() {
+    if (!signedIn_) {
+        return;
+    }
+    const auto chat = chats_.constFind(activeChat_);
+    const auto current = chat == chats_.cend() || chat->room || chat->name == self_ ? QString{} : chat->name;
+    bool accepted = false;
+    const auto nickname = QInputDialog::getText(this, tr("Block user"), tr("Nickname to block"),
+        QLineEdit::Normal, current, &accepted).trimmed();
+    if (!accepted || !signedIn_) {
+        return;
+    }
+    if (!protocol::isValidName(nickname.toStdString()) || nickname == self_) {
+        feedback_->setText(tr("Enter another user's nickname."));
+        return;
+    }
+    if (!request("BLOCK " + nickname.toLatin1(), {Command::block, {}, nickname, 0})) {
+        feedback_->setText(tr("Wait for the current request to finish."));
+    }
+}
+
+void ChatWindow::showBlockedUsers() {
+    if (!signedIn_) {
+        return;
+    }
+    if (blockedUsers_.isEmpty()) {
+        feedback_->setText(tr("No blocked users."));
+        return;
+    }
+    QInputDialog dialog(this);
+    dialog.setWindowTitle(tr("Blocked users"));
+    dialog.setLabelText(tr("Select a user to unblock"));
+    dialog.setComboBoxItems(blockedUsers_);
+    dialog.setOkButtonText(tr("Unblock"));
+    if (dialog.exec() == QDialog::Accepted && signedIn_) {
+        const auto nickname = dialog.textValue();
+        if (!request("UNBLOCK " + nickname.toLatin1(), {Command::unblock, {}, nickname, 0})) {
+            feedback_->setText(tr("Wait for the current request to finish."));
+        }
+    }
 }
 
 void ChatWindow::sendMessageAction(qint64 id, Command command, const QByteArray& reaction) {

@@ -71,7 +71,8 @@ private:
     static constexpr int messageIdProperty = QTextFormat::UserProperty + 1;
     static constexpr int messageRowProperty = QTextFormat::UserProperty + 2;
 
-    enum class Command { none, send, join, leave, history, read, pin, unpin, react, forward, remove };
+    enum class Command { none, send, join, leave, history, read, pin, unpin, react, forward, remove,
+                         block, unblock, blockedList };
     struct Request {
         Command command = Command::none;
         QString chat;
@@ -106,6 +107,8 @@ private:
     void selectSearchMatch(int row, bool reveal);
     void showMessageMenu(const QPoint& position);
     void hideMessage(qint64 id);
+    void chooseUserToBlock();
+    void showBlockedUsers();
     void showPinnedMessages();
     void updatePinnedPreview(const Conversation* chat);
     void jumpToMessage(qint64 id);
@@ -151,6 +154,7 @@ private:
     QString self_;
     QString hiddenMessagesSetting_;
     QSet<qint64> hiddenMessages_;
+    QStringList blockedUsers_;
     QHash<quint64, QString> savedAttachments_;
     Request pending_;
     bool account_ = false;
