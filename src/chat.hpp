@@ -31,6 +31,7 @@ struct Client {
     bool closeAfterWrite = false;
     bool disconnected = false;
     bool fileSupport = false;
+    bool chatActions = false;
     unsigned incomingFiles = 0;
     std::optional<FileUpload> upload;
 
@@ -56,7 +57,11 @@ private:
 
     Client* findClient(std::string_view name);
     void registerClient(Client& client, std::string_view command, std::string_view args);
-    void sendPrivate(Client& client, std::string_view command, std::string_view args);
+    void sendPrivate(Client& client, std::string_view command, std::string_view args,
+                     std::string_view forwardedFrom = {});
+    void forwardMessage(Client& client, std::string_view args);
+    void updateMessageDetails(Client& client, std::string_view command, std::string_view args);
+    void storeMessage(const Message& message);
     void changeMessage(Client& client, std::string_view command, std::string_view args);
     void setPresence(Client& client, std::string_view value);
     void search(Client& client, std::string_view prefix);

@@ -15,6 +15,8 @@ inline constexpr std::size_t maxFileBytes = 5 * 1024 * 1024;
 inline constexpr std::size_t maxFileNameBytes = 180;
 inline constexpr std::size_t maxFileChunkBytes = 720;
 inline constexpr unsigned maxIncomingFiles = 2;
+inline constexpr int historyPageSize = 20;
+inline constexpr int pinnedHistorySize = 20;
 
 inline int parsePort(std::string_view text) {
     int port = 0;

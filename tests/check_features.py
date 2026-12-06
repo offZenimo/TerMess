@@ -3,6 +3,7 @@ import os
 import pathlib
 import select
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -139,6 +140,74 @@ class FeatureTest(unittest.TestCase):
                 self.assertEqual(bob.line(), "DELETED 1")
                 self.assertEqual(bob.exchange("HISTORY alice"), "HISTORY 1 alice bob 0 READ DELETED")
                 self.assertEqual(bob.line(), "OK HISTORY")
+
+    def test_chat_actions_migrate_and_preserve_message_metadata(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as directory:
+            database = pathlib.Path(directory).resolve() / "messages.db"
+            with sqlite3.connect(database) as legacy:
+                legacy.executescript("""
+                    CREATE TABLE accounts (
+                        username TEXT PRIMARY KEY NOT NULL, token TEXT NOT NULL,
+                        display_name TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '',
+                        avatar TEXT NOT NULL DEFAULT ''
+                    );
+                    CREATE TABLE messages (
+                        id INTEGER PRIMARY KEY,
+                        sender TEXT NOT NULL REFERENCES accounts(username),
+                        recipient TEXT NOT NULL REFERENCES accounts(username),
+                        body TEXT NOT NULL, reply_to INTEGER NOT NULL DEFAULT 0,
+                        status INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0
+                    );
+                    PRAGMA user_version=1;
+                """)
+                legacy.executemany("INSERT INTO accounts(username, token) VALUES (?, ?)",
+                                   [(nick, nick[0] * 64) for nick in ("alice", "bob", "cara")])
+                legacy.executemany("INSERT INTO messages(sender, recipient, body) VALUES ('alice', 'bob', ?)",
+                                   [(f"old-{index}",) for index in range(1, 26)])
+            legacy.close()
+            database.chmod(0o600)
+            with serve(port, HOST, 64, database), ExitStack() as stack:
+                alice, bob, cara = (Peer(stack, port) for _ in range(3))
+                for peer, nick in [(alice, "alice"), (bob, "bob"), (cara, "cara")]:
+                    self.assertEqual(peer.exchange(f"AUTH {nick} " + nick[0] * 64), "OK NAME")
+                    self.assertEqual(peer.exchange("CAPS CHAT_ACTIONS"), "OK CAPS CHAT_ACTIONS")
+
+                self.assertEqual(cara.exchange("PIN 1"), "ERR MESSAGE_NOT_FOUND")
+                self.assertEqual(cara.exchange("FORWARD bob 1"), "ERR MESSAGE_NOT_FOUND")
+                self.assertEqual(bob.exchange("REACT 1 unsupported"), "ERR INVALID_REACTION")
+                self.assertEqual(alice.exchange("PIN 1"), "DETAIL 1 1 - - -")
+                self.assertEqual(alice.line(), "OK PIN 1")
+                self.assertEqual(bob.line(), "DETAIL 1 1 - - -")
+                self.assertEqual(bob.exchange("REACT 1 heart"), "DETAIL 1 1 - heart -")
+                self.assertEqual(bob.line(), "OK REACT 1")
+                self.assertEqual(alice.line(), "DETAIL 1 1 - heart -")
+
+                self.assertEqual(bob.exchange("FORWARD cara 1"), "FORWARDED 26 old-1")
+                self.assertEqual(bob.line(), "STATE 26 SENT")
+                self.assertEqual(bob.line(), "DETAIL 26 0 - - alice")
+                self.assertEqual(cara.line(), "MSG2 26 bob 0 old-1")
+                self.assertEqual(cara.line(), "DETAIL 26 0 - - alice")
+
+            with serve(port, HOST, 64, database), ExitStack() as stack:
+                alice, bob = (Peer(stack, port) for _ in range(2))
+                self.assertEqual(alice.exchange("AUTH alice " + "a" * 64), "OK NAME")
+                self.assertEqual(bob.exchange("AUTH bob " + "b" * 64), "OK NAME")
+                self.assertEqual(bob.exchange("CAPS CHAT_ACTIONS"), "OK CAPS CHAT_ACTIONS")
+                self.assertEqual(bob.exchange("HISTORY alice"), "HISTORY 1 alice bob 0 SENT BODY old-1")
+                self.assertEqual(bob.line(), "DETAIL 1 1 - heart -")
+                for index in range(6, 26):
+                    self.assertEqual(bob.line(), f"HISTORY {index} alice bob 0 SENT BODY old-{index}")
+                self.assertEqual(bob.line(), "OK HISTORY")
+
+                self.assertEqual(alice.exchange("HISTORY bob"), "HISTORY 6 alice bob 0 SENT BODY old-6")
+                for index in range(7, 26):
+                    self.assertEqual(alice.line(), f"HISTORY {index} alice bob 0 SENT BODY old-{index}")
+                self.assertEqual(alice.line(), "OK HISTORY")
+                self.assertEqual(bob.exchange("UNPIN 1"), "DETAIL 1 0 - heart -")
+                self.assertEqual(bob.line(), "OK UNPIN 1")
+                self.assertEqual(bob.exchange("REACT 1 -"), "DETAIL 1 0 - - -")
+                self.assertEqual(bob.line(), "OK REACT 1")
 
     def test_file_relay_preserves_bytes_and_checks_recipient_capabilities(self):
         port = free_port()

@@ -52,6 +52,18 @@ std::string messageLine(const Message& message) {
            " " + message.body;
 }
 
+void queueDetails(Client& client, const Message& message, bool includeEmpty = false) {
+    if (!client.chatActions || message.deleted ||
+        (!includeEmpty && !message.pinned && message.senderReaction.empty() && message.recipientReaction.empty() &&
+            message.forwardedFrom.empty())) {
+        return;
+    }
+    const auto wireValue = [](const std::string& value) { return value.empty() ? "-" : value; };
+    client.queue("DETAIL " + std::to_string(message.id) + " " + (message.pinned ? "1" : "0") + " " +
+        wireValue(message.senderReaction) + " " + wireValue(message.recipientReaction) + " " +
+        wireValue(message.forwardedFrom));
+}
+
 bool startsWith(std::string_view name, std::string_view prefix) {
     const auto lower = [](unsigned char ch) { return ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch; };
     return name.size() >= prefix.size() && std::equal(prefix.begin(), prefix.end(), name.begin(),
@@ -115,7 +127,8 @@ void Chat::registerClient(Client& client, std::string_view command, std::string_
     std::clog << "Joined: " << name << '\n' << std::flush;
 }
 
-void Chat::sendPrivate(Client& client, std::string_view command, std::string_view args) {
+void Chat::sendPrivate(Client& client, std::string_view command, std::string_view args,
+                       std::string_view forwardedFrom) {
     auto [recipient, body] = split(args);
     std::int64_t replyTo = 0;
     if (command == "REPLY") {
@@ -159,6 +172,7 @@ void Chat::sendPrivate(Client& client, std::string_view command, std::string_vie
     }
 
     Message message{0, client.name, std::string(recipient), std::string(body), replyTo};
+    message.forwardedFrom = forwardedFrom;
     if (durable) {
         storage->insert(message);
     } else {
@@ -174,7 +188,15 @@ void Chat::sendPrivate(Client& client, std::string_view command, std::string_vie
         }
         recent.push_back(message);
     }
-    client.queue("STATE " + std::to_string(message.id) + " SENT");
+    const auto id = std::to_string(message.id);
+    if (client.chatActions && !message.forwardedFrom.empty()) {
+        client.queue("FORWARDED " + id + " " + message.body);
+    }
+    client.queue("STATE " + id + " SENT");
+    queueDetails(client, message);
+    if (peer != nullptr && peer != &client && peer->active()) {
+        queueDetails(*peer, message);
+    }
 }
 
 Message Chat::findMessage(const Client& client, std::int64_t id) const {
@@ -184,6 +206,68 @@ Message Chat::findMessage(const Client& client, std::int64_t id) const {
     const auto record = std::find_if(recent.begin(), recent.end(),
         [id](const Message& entry) { return entry.id == id; });
     return record == recent.end() ? Message{} : *record;
+}
+
+void Chat::storeMessage(const Message& message) {
+    if (message.id > 0) {
+        storage->update(message);
+    } else {
+        const auto record = std::find_if(recent.begin(), recent.end(),
+            [&message](const Message& entry) { return entry.id == message.id; });
+        *record = message;
+    }
+}
+
+void Chat::forwardMessage(Client& client, std::string_view args) {
+    const auto [recipient, idText] = split(args);
+    std::int64_t id = 0;
+    if (!protocol::isValidName(recipient) || !parseId(idText, id)) {
+        client.queue("ERR INVALID_MESSAGE_ID");
+        return;
+    }
+    const auto message = findMessage(client, id);
+    if (message.id == 0 || message.deleted ||
+        (message.sender != client.name && message.recipient != client.name)) {
+        client.queue("ERR MESSAGE_NOT_FOUND");
+        return;
+    }
+    sendPrivate(client, "SEND2", std::string(recipient) + " " + message.body,
+        message.forwardedFrom.empty() ? message.sender : message.forwardedFrom);
+}
+
+void Chat::updateMessageDetails(Client& client, std::string_view command, std::string_view args) {
+    const auto [idText, reaction] = split(args);
+    std::int64_t id = 0;
+    if (!parseId(idText, id)) {
+        client.queue("ERR INVALID_MESSAGE_ID");
+        return;
+    }
+    auto message = findMessage(client, id);
+    const bool sender = message.sender == client.name;
+    if (message.id == 0 || message.deleted || (!sender && message.recipient != client.name)) {
+        client.queue("ERR MESSAGE_NOT_FOUND");
+        return;
+    }
+
+    if (command == "REACT") {
+        if (reaction != "-" && reaction != "like" && reaction != "heart" && reaction != "laugh") {
+            client.queue("ERR INVALID_REACTION");
+            return;
+        }
+        (sender ? message.senderReaction : message.recipientReaction) = reaction == "-" ? std::string_view{} : reaction;
+    } else if (reaction.empty()) {
+        message.pinned = command == "PIN";
+    } else {
+        client.queue("ERR INVALID_MESSAGE");
+        return;
+    }
+
+    storeMessage(message);
+    queueDetails(client, message, true);
+    if (auto* peer = findClient(sender ? message.recipient : message.sender); peer != nullptr && peer != &client) {
+        queueDetails(*peer, message, true);
+    }
+    client.queue("OK " + std::string(command) + " " + std::to_string(id));
 }
 
 void Chat::changeMessage(Client& client, std::string_view command, std::string_view args) {
@@ -226,18 +310,16 @@ void Chat::changeMessage(Client& client, std::string_view command, std::string_v
         if (!message.deleted) {
             message.deleted = true;
             message.body.clear();
+            message.pinned = false;
+            message.senderReaction.clear();
+            message.recipientReaction.clear();
+            message.forwardedFrom.clear();
             event = "DELETED " + std::to_string(id);
         }
     }
 
     if (!event.empty()) {
-        if (id > 0) {
-            storage->update(message);
-        } else {
-            const auto record = std::find_if(recent.begin(), recent.end(),
-                [id](const Message& entry) { return entry.id == id; });
-            *record = message;
-        }
+        storeMessage(message);
         if (auto* peer = findClient(receipt ? message.sender : message.recipient); peer != nullptr) {
             peer->queue(event);
         }
@@ -364,10 +446,11 @@ void Chat::history(Client& client, std::string_view peer) {
         client.queue("ERR USAGE_HISTORY");
         return;
     }
-    for (const auto& message : storage->history(client.name, peer)) {
+    for (const auto& message : storage->history(client.name, peer, client.chatActions)) {
         client.queue("HISTORY " + std::to_string(message.id) + " " + message.sender + " " + message.recipient +
                      " " + std::to_string(message.replyTo) + " " + statusName(message.status) +
                      (message.deleted ? " DELETED" : " BODY " + message.body));
+        queueDetails(client, message);
     }
     client.queue("OK HISTORY");
 }
@@ -385,6 +468,13 @@ void Chat::handle(Client& client, std::string_view line) {
         } else if (line == "CAPS FILES") {
             client.fileSupport = true;
             client.queue("OK CAPS FILES");
+        } else if (line == "CAPS CHAT_ACTIONS") {
+            client.chatActions = true;
+            client.queue("OK CAPS CHAT_ACTIONS");
+        } else if (command == "FORWARD") {
+            forwardMessage(client, args);
+        } else if (command == "PIN" || command == "UNPIN" || command == "REACT") {
+            updateMessageDetails(client, command, args);
         } else if (command == "FILE") {
             handleFile(client, args);
         } else if (command == "SEND" || command == "SEND2" || command == "REPLY") {
