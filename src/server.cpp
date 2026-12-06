@@ -107,7 +107,7 @@ int serve(int listener, std::size_t clientLimit, Storage* storage) {
             watched.push_back({client.fd, events, 0});
         }
 
-        if (poll(watched.data(), watched.size(), -1) == -1) {
+        if (poll(watched.data(), watched.size(), chat.hasFileUploads() ? 1000 : -1) == -1) {
             if (errno == EINTR) {
                 continue;
             }
@@ -131,14 +131,17 @@ int serve(int listener, std::size_t clientLimit, Storage* storage) {
                 writeClient(client);
             }
         }
-        clients.erase(std::remove_if(clients.begin(), clients.end(), [&chat](const Client& client) {
-            if (client.disconnected || (client.closeAfterWrite && client.output.empty())) {
+        chat.expireFileUploads();
+        const auto closed = [](const Client& client) {
+            return client.disconnected || (client.closeAfterWrite && client.output.empty());
+        };
+        for (auto& client : clients) {
+            if (closed(client)) {
                 chat.leave(client);
                 close(client.fd);
-                return true;
             }
-            return false;
-        }), clients.end());
+        }
+        clients.erase(std::remove_if(clients.begin(), clients.end(), closed), clients.end());
 
         if (watched.front().revents & POLLIN) {
             const int fd = accept(listener, nullptr, nullptr);

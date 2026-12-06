@@ -99,10 +99,20 @@ void ServerConnection::receiveLines() {
         }
 
         if (phase_ == Phase::active) {
-            emit response(line);
+            if (awaitingCapabilities_ && (line == "OK CAPS FILES" || line == "ERR UNKNOWN_COMMAND")) {
+                awaitingCapabilities_ = false;
+                supportsFiles_ = line == "OK CAPS FILES";
+                emit fileSupportChanged();
+            } else {
+                emit response(line);
+            }
         } else if (line == "OK NAME") {
             phase_ = Phase::active;
             timeout_.stop();
+            awaitingCapabilities_ = true;
+            if (!send("CAPS FILES")) {
+                return;
+            }
             setMode(tcpMode(socket_.localAddress(), socket_.peerAddress()));
             emit signedIn();
         } else {
@@ -132,6 +142,8 @@ void ServerConnection::stop(const QString& reason) {
     phase_ = Phase::idle;
     timeout_.stop();
     login_.clear();
+    awaitingCapabilities_ = false;
+    supportsFiles_ = false;
     socket_.abort();
     setMode(Mode::offline);
     emit closed(reason);

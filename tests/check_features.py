@@ -1,3 +1,4 @@
+import base64
 import os
 import pathlib
 import select
@@ -138,6 +139,52 @@ class FeatureTest(unittest.TestCase):
                 self.assertEqual(bob.line(), "DELETED 1")
                 self.assertEqual(bob.exchange("HISTORY alice"), "HISTORY 1 alice bob 0 READ DELETED")
                 self.assertEqual(bob.line(), "OK HISTORY")
+
+    def test_file_relay_preserves_bytes_and_checks_recipient_capabilities(self):
+        port = free_port()
+        name = base64.b64encode("отчёт.bin".encode()).decode()
+        with serve(port), ExitStack() as stack:
+            alice, bob, cara, legacy = (Peer(stack, port) for _ in range(4))
+            for peer, nick in [(alice, "alice"), (bob, "bob"), (cara, "cara"), (legacy, "legacy")]:
+                self.assertEqual(peer.exchange(f"NAME {nick}"), "OK NAME")
+                if peer is not legacy:
+                    self.assertEqual(peer.exchange("CAPS FILES"), "OK CAPS FILES")
+            self.assertEqual(legacy.exchange(f"FILE BEGIN USER alice 0 {name}"), "ERR FILE_UNSUPPORTED")
+            self.assertEqual(alice.exchange(f"FILE BEGIN USER legacy 0 {name}"), "ERR FILE_UNSUPPORTED")
+            self.assertEqual(alice.exchange(f"FILE BEGIN USER missing 0 {name}"), "ERR FILE_NO_RECIPIENT")
+            self.assertEqual(alice.exchange(f"FILE BEGIN USER bob 5242881 {name}"), "ERR FILE_INVALID")
+
+            file_id = alice.exchange(f"FILE BEGIN USER bob 5 {name}").split()[-1]
+            self.assertEqual(bob.line(), f"FILE START {file_id} alice - 5 {name}")
+            for data in (b"\x00\xff", b"Ab\n"):
+                chunk = base64.b64encode(data).decode()
+                self.assertEqual(alice.exchange(f"FILE DATA {file_id} {chunk}"), f"OK FILE DATA {file_id}")
+                self.assertEqual(bob.line(), f"FILE DATA {file_id} {chunk}")
+            self.assertEqual(alice.exchange(f"FILE END {file_id}"), f"OK FILE END {file_id}")
+            self.assertEqual(bob.line(), f"FILE END {file_id}")
+
+            file_id = alice.exchange(f"FILE BEGIN USER bob 2 {name}").split()[-1]
+            self.assertEqual(bob.line(), f"FILE START {file_id} alice - 2 {name}")
+            self.assertEqual(alice.exchange(f"FILE DATA {file_id} !@#$"), f"ERR FILE_INVALID {file_id}")
+            self.assertEqual(bob.line(), f"FILE CANCEL {file_id}")
+
+            for peer in (alice, bob, cara):
+                self.assertEqual(peer.exchange("JOIN team"), "OK JOIN team")
+            file_id = alice.exchange(f"FILE BEGIN ROOM team 0 {name}").split()[-1]
+            for peer in (bob, cara):
+                self.assertEqual(peer.line(), f"FILE START {file_id} alice team 0 {name}")
+            self.assertEqual(alice.exchange(f"FILE END {file_id}"), f"OK FILE END {file_id}")
+            for peer in (bob, cara):
+                self.assertEqual(peer.line(), f"FILE END {file_id}")
+
+            file_id = alice.exchange(f"FILE BEGIN ROOM team 1 {name}").split()[-1]
+            for peer in (bob, cara):
+                self.assertEqual(peer.line(), f"FILE START {file_id} alice team 1 {name}")
+            bob.send("LEAVE team")
+            self.assertEqual(bob.line(), f"FILE CANCEL {file_id}")
+            self.assertEqual(bob.line(), "OK LEAVE team")
+            self.assertEqual(cara.line(), f"FILE CANCEL {file_id}")
+            self.assertEqual(alice.line(), f"ERR FILE_PEER_LOST {file_id}")
 
     def test_terminal_reconnects_after_server_restart(self):
         port = free_port()

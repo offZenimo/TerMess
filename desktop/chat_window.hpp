@@ -1,5 +1,6 @@
 #pragma once
 
+#include "attachment_transfer.hpp"
 #include "server_connection.hpp"
 
 #include <QHash>
@@ -17,7 +18,7 @@ class QSpinBox;
 class QSplitter;
 class QStackedWidget;
 class QSystemTrayIcon;
-class QTextEdit;
+class QTextBrowser;
 
 class ChatWindow final : public QMainWindow {
     Q_OBJECT
@@ -37,6 +38,7 @@ private:
         QByteArray status;
         bool deleted = false;
         qint64 replyTo = 0;
+        quint64 attachmentId = 0;
     };
 
     struct Conversation {
@@ -71,6 +73,10 @@ private:
     void leaveRoom();
     void chooseChat();
     void sendMessage();
+    void chooseAttachment();
+    void saveAttachment(const QUrl& link);
+    void showAttachment(const QString& chat, const QString& sender, const QString& name,
+                        qint64 size, quint64 id);
     void handleResponse(const QByteArray& line);
     void handleMessage(const QByteArray& command, const QByteArray& fields);
     void handleState(qint64 id, const QByteArray& status);
@@ -90,6 +96,7 @@ private:
     QString chatError(const QByteArray& code) const;
 
     ServerConnection connection_;
+    AttachmentTransfer attachments_{connection_};
     QTimer requestTimer_;
     QHash<QString, Conversation> chats_;
     QList<Message> history_;
@@ -117,10 +124,11 @@ private:
     QSystemTrayIcon* tray_ = nullptr;
     QLabel* chatTitle_;
     QLabel* feedback_;
-    QTextEdit* transcript_;
+    QTextBrowser* transcript_;
     QWidget* composerBar_;
     QLineEdit* composer_;
     QPushButton* send_;
+    QPushButton* attach_;
     QPushButton* newChat_;
     QPushButton* joinRoom_;
     QPushButton* leaveRoom_;

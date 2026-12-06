@@ -4,18 +4,21 @@
 #include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QFileDialog>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QProcess>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include <QTest>
-#include <QTextEdit>
+#include <QTextBrowser>
+#include <QUrl>
 
 namespace {
 
@@ -43,6 +46,16 @@ void openDialog(ChatWindow& window, const char* button, const QString& value) {
         }
     });
     widget<QPushButton>(window, button)->click();
+}
+
+void selectFileInDialog(ChatWindow& window, const QString& path) {
+    QTimer::singleShot(0, &window, [path] {
+        auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+        if (dialog) {
+            dialog->selectFile(path);
+            QMetaObject::invokeMethod(dialog, "accept", Qt::QueuedConnection);
+        }
+    });
 }
 
 void sendMessage(ChatWindow& window, const QString& text) {
@@ -82,13 +95,15 @@ void DesktopTest::receivesFragmentedFramesAndRejectsOversizedResponse() {
     QTRY_COMPARE(signedIn.size(), 1);
     QTRY_COMPARE(frames.size(), 1);
     QCOMPARE(frames.at(0).at(0).toByteArray(), QByteArray("MSG bob first"));
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("CAPS FILES\n"));
 
     QVERIFY(!connection.send("POST room text\nQUIT"));
     QVERIFY(connection.send("SEND2 bob hello"));
     QTRY_VERIFY(peer->canReadLine());
     QCOMPARE(peer->readLine(), QByteArray("SEND2 bob hello\n"));
 
-    peer->write(" bob second\n");
+    peer->write(" bob second\nERR UNKNOWN_COMMAND\n");
     QTRY_COMPARE(frames.size(), 2);
     QCOMPARE(frames.at(1).at(0).toByteArray(), QByteArray("MSG bob second"));
     peer->write(QByteArray(4096, 'x'));
@@ -132,6 +147,7 @@ void DesktopTest::clientShowsSignInErrorAndCanRetry() {
 }
 
 void DesktopTest::chatsWithExistingServer() {
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     const auto executable = qEnvironmentVariable("TERMESS_TEST_SERVER");
     if (executable.isEmpty()) {
         QSKIP("Set TERMESS_TEST_SERVER to the existing server binary to test SQLite and rooms.");
@@ -175,9 +191,37 @@ void DesktopTest::chatsWithExistingServer() {
     auto* bobsChats = widget<QListWidget>(bob, "chatList");
     QTRY_COMPARE(bobsChats->count(), 1);
     bobsChats->setCurrentRow(0);
-    auto* bobsTranscript = widget<QTextEdit>(bob, "transcript");
+    auto* bobsTranscript = widget<QTextBrowser>(bob, "transcript");
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(text));
     QTRY_VERIFY(widget<QLineEdit>(alice, "composer")->text().isEmpty());
+
+    const auto path = directory.filePath(QStringLiteral("данные.bin"));
+    QByteArray payload(1741, '\0');
+    for (qsizetype i = 0; i < payload.size(); ++i) {
+        payload[i] = static_cast<char>(i % 251);
+    }
+    {
+        QFile selected(path);
+        QVERIFY(selected.open(QIODevice::WriteOnly));
+        QCOMPARE(selected.write(payload), payload.size());
+    }
+
+    auto* attach = widget<QPushButton>(alice, "attachButton");
+    QTRY_VERIFY(attach->isEnabled());
+    selectFileInDialog(alice, path);
+    attach->click();
+    QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("данные.bin")));
+    QTRY_COMPARE(attach->text(), QStringLiteral("Attach file…"));
+    const QRegularExpression linkPattern(QStringLiteral(R"rx(href="(termess-attachment:[0-9]+)")rx"));
+    const auto link = linkPattern.match(bobsTranscript->toHtml());
+    QVERIFY(link.hasMatch());
+    const auto savePath = directory.filePath(QStringLiteral("received.bin"));
+    selectFileInDialog(bob, savePath);
+    QVERIFY(QMetaObject::invokeMethod(bobsTranscript, "anchorClicked", Qt::DirectConnection,
+        Q_ARG(QUrl, QUrl(link.captured(1)))));
+    QFile saved(savePath);
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QCOMPARE(saved.readAll(), payload);
 
     QTRY_VERIFY(widget<QPushButton>(bob, "joinRoom")->isEnabled());
     openDialog(alice, "joinRoom", QStringLiteral("team"));
@@ -187,6 +231,10 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_COMPARE(alicesChats->count(), 2);
     sendMessage(alice, QStringLiteral("Hello room"));
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("Hello room")));
+    QTRY_VERIFY(!bobsTranscript->toPlainText().contains(QStringLiteral("данные.bin")));
+    selectFileInDialog(alice, path);
+    attach->click();
+    QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("данные.bin")));
 
     auto* disconnect = bob.findChild<QAction*>(QStringLiteral("disconnectAction"));
     QVERIFY(disconnect);
@@ -196,6 +244,7 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(widget<QPushButton>(restored, "newChat")->isVisible());
     openDialog(restored, "newChat", QStringLiteral("alice"));
     QTRY_VERIFY(widget<QTextEdit>(restored, "transcript")->toPlainText().contains(text));
+    QVERIFY(!widget<QTextEdit>(restored, "transcript")->toPlainText().contains(QStringLiteral("данные.bin")));
 
     server.terminate();
     QVERIFY(server.waitForFinished());
