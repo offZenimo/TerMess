@@ -304,6 +304,10 @@
         <translation>Поиск в чате</translation>
     </message>
     <message>
+        <source>Search</source>
+        <translation>Поиск</translation>
+    </message>
+    <message>
         <source>Search messages in this chat</source>
         <translation>Поиск по сообщениям этого чата</translation>
     </message>

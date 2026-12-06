@@ -40,7 +40,8 @@ QWidget* ChatWindow::buildSearchBar() {
     layout->setContentsMargins(0, 0, 0, 0);
     searchInput_ = new QLineEdit;
     searchInput_->setObjectName(QStringLiteral("searchInChat"));
-    searchInput_->setPlaceholderText(tr("Search messages in this chat"));
+    searchInput_->setPlaceholderText(tr("Search"));
+    searchInput_->setToolTip(tr("Search messages in this chat"));
     searchInput_->setAccessibleName(tr("Find in chat"));
     layout->addWidget(searchInput_, 1);
 
