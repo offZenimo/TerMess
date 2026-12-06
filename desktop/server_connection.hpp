@@ -20,6 +20,7 @@ public:
     Mode mode() const { return mode_; }
     bool supportsFiles() const { return supportsFiles_; }
     bool supportsChatActions() const { return supportsChatActions_; }
+    bool supportsExtendedChatActions() const { return supportsExtendedChatActions_; }
 
 signals:
     void signedIn();
@@ -30,7 +31,7 @@ signals:
 
 private:
     enum class Phase { idle, signingIn, active };
-    enum class Capability { none, files, chatActions };
+    enum class Capability { none, files, chatActions, extendedActions };
 
     void receiveLines();
     void setMode(Mode mode);
@@ -47,4 +48,5 @@ private:
     Capability awaitingCapability_ = Capability::none;
     bool supportsFiles_ = false;
     bool supportsChatActions_ = false;
+    bool supportsExtendedChatActions_ = false;
 };
