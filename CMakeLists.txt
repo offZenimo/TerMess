@@ -50,6 +50,8 @@ target_link_libraries(termess-desktop-ui PUBLIC Qt6::Widgets Qt6::Network)
 qt_add_executable(termess-desktop desktop/main.cpp)
 set_target_properties(termess-desktop PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)
 target_link_libraries(termess-desktop PRIVATE termess-desktop-ui)
+string(TIMESTAMP TERMESS_BUILD_VERSION "0.%d.%m.%H" UTC)
+target_compile_definitions(termess-desktop PRIVATE TERMESS_BUILD_VERSION="${TERMESS_BUILD_VERSION}")
 
 qt_add_translations(termess-desktop
     TS_FILES desktop/termess_ru.ts

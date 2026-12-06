@@ -4,6 +4,26 @@
     <context>
         <name>ChatWindow</name>
         <message>
+            <source>&amp;Help</source>
+            <translation>&amp;Справка</translation>
+        </message>
+        <message>
+            <source>About TerMess</source>
+            <translation>О программе TerMess</translation>
+        </message>
+        <message>
+            <source>TerMess v.%1</source>
+            <translation>TerMess v.%1</translation>
+        </message>
+        <message>
+            <source>Authors</source>
+            <translation>Авторы</translation>
+        </message>
+        <message>
+            <source>Guest: %1</source>
+            <translation>Гость: %1</translation>
+        </message>
+        <message>
             <source> (%1 unread)</source>
             <translation> (новых: %1)</translation>
         </message>
@@ -88,8 +108,8 @@
             <translation>Выйдите из одной из комнат, прежде чем войти в новую.</translation>
         </message>
         <message>
-            <source>Leave empty for guest access</source>
-            <translation>Оставьте пустым для входа гостем</translation>
+            <source>For guest access, leave the device key empty.</source>
+            <translation>Для входа гостем оставьте ключ устройства пустым.</translation>
         </message>
         <message>
             <source>Leave room</source>
@@ -180,8 +200,8 @@
             <translation>Показать или скрыть список чатов</translation>
         </message>
         <message>
-            <source>Signed in as %1</source>
-            <translation>Вы вошли как %1</translation>
+            <source>Account: %1</source>
+            <translation>Аккаунт: %1</translation>
         </message>
         <message>
             <source>System</source>

@@ -32,6 +32,7 @@ public:
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void changeEvent(QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     struct Message {
@@ -86,6 +87,8 @@ private:
     void setSidebarVisible(bool visible);
     void updateLayout();
     void markActiveChatRead();
+    void scheduleChatRequests();
+    bool messageBodyVisible(int position) const;
     void startSession();
     void endSession(const QString& reason);
     void addChat(bool room);
@@ -131,6 +134,7 @@ private:
     ServerConnection connection_;
     AttachmentTransfer attachments_{connection_};
     QTimer requestTimer_;
+    QTimer visibilityTimer_;
     QHash<QString, Conversation> chats_;
     QList<Message> history_;
     QList<int> bodyOffsets_;
@@ -154,6 +158,7 @@ private:
     QPushButton* connect_;
     QLabel* loginNotice_;
     QLabel* networkMode_;
+    QLabel* accountLabel_;
     QSplitter* splitter_;
     QWidget* sidebarPanel_;
     QListWidget* sidebar_;
@@ -174,7 +179,7 @@ private:
     QListWidget* searchResults_;
     QLabel* searchStatus_;
     QLabel* feedback_;
-    QTextBrowser* transcript_;
+    QTextBrowser* transcript_ = nullptr;
     QWidget* composerBar_;
     QLineEdit* composer_;
     QPushButton* send_;

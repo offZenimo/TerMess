@@ -15,6 +15,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTcpServer>
@@ -133,8 +134,61 @@ class DesktopTest final : public QObject {
 private slots:
     void receivesFragmentedFramesAndRejectsOversizedResponse();
     void clientShowsSignInErrorAndCanRetry();
+    void acknowledgesArrivalAndReadsOnlyVisibleMessages();
     void chatsWithExistingServer();
 };
+
+void DesktopTest::acknowledgesArrivalAndReadsOnlyVisibleMessages() {
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    ChatWindow window;
+    window.resize(640, 420);
+    login(window, server.serverPort(), QStringLiteral("alice"));
+    QTRY_VERIFY(server.hasPendingConnections());
+    auto* peer = server.nextPendingConnection();
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("NAME alice\n"));
+    peer->write("OK NAME\nOK CAPS FILES\nOK CAPS CHAT_ACTIONS\nOK CAPS CHAT_ACTIONS2\n");
+    for (const auto* capability : {"CAPS FILES\n", "CAPS CHAT_ACTIONS\n", "CAPS CHAT_ACTIONS2\n"}) {
+        QTRY_VERIFY(peer->canReadLine());
+        QCOMPARE(peer->readLine(), QByteArray(capability));
+    }
+
+    peer->write("MSG2 -1 bob 0 first message\n");
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("ACK -1\n"));
+    auto* chats = widget<QListWidget>(window, "chatList");
+    QTRY_COMPARE(chats->count(), 1);
+    window.activateWindow();
+    QTRY_VERIFY(window.isActiveWindow());
+    chats->setCurrentRow(0);
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("READ -1\n"));
+    peer->write("OK READ -1\n");
+
+    auto* transcript = widget<QTextBrowser>(window, "transcript");
+    auto* scroll = transcript->verticalScrollBar();
+    for (int id = 2; id <= 28; ++id) {
+        const auto number = QByteArray::number(-id);
+        peer->write("MSG2 " + number + " bob 0 filler " + number + '\n');
+        QTRY_VERIFY(peer->canReadLine());
+        QCOMPARE(peer->readLine(), "ACK " + number + '\n');
+        QTRY_VERIFY(peer->canReadLine());
+        QCOMPARE(peer->readLine(), "READ " + number + '\n');
+        peer->write("OK READ " + number + '\n');
+    }
+    QVERIFY(scroll->maximum() > 0);
+    scroll->setValue(0);
+    peer->write("MSG2 -29 bob 0 below the viewport\n");
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("ACK -29\n"));
+    QTest::qWait(50);
+    QVERIFY(!peer->canReadLine());
+    scroll->setValue(scroll->maximum());
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("READ -29\n"));
+    peer->write("OK READ -29\n");
+}
 
 void DesktopTest::receivesFragmentedFramesAndRejectsOversizedResponse() {
     QTcpServer server;

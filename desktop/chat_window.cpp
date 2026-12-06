@@ -16,6 +16,7 @@
 #include <QListWidget>
 #include <QLocale>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpressionValidator>
 #include <QResizeEvent>
@@ -78,6 +79,11 @@ ChatWindow::ChatWindow() {
     networkMode_ = new QLabel;
     networkMode_->setObjectName(QStringLiteral("networkMode"));
     networkMode_->setAccessibleName(tr("Network mode"));
+    accountLabel_ = new QLabel;
+    accountLabel_->setObjectName(QStringLiteral("activeAccount"));
+    accountLabel_->setTextFormat(Qt::PlainText);
+    accountLabel_->hide();
+    statusBar()->addWidget(accountLabel_);
     statusBar()->addPermanentWidget(networkMode_, 1);
     updateNetworkMode(connection_.mode());
     connect(&connection_, &ServerConnection::modeChanged, this, &ChatWindow::updateNetworkMode);
@@ -88,6 +94,8 @@ ChatWindow::ChatWindow() {
     nickname_->setFocus();
 
     requestTimer_.setSingleShot(true);
+    visibilityTimer_.setSingleShot(true);
+    connect(&visibilityTimer_, &QTimer::timeout, this, &ChatWindow::runChatRequests);
     connect(&requestTimer_, &QTimer::timeout, this, [this] {
         endSession(tr("The server did not finish the request. Reconnect to continue."));
         connection_.close();
@@ -103,7 +111,10 @@ ChatWindow::ChatWindow() {
         syncTray();
         pages_->setCurrentIndex(1);
         setSidebarVisible(true);
-        feedback_->setText(tr("Signed in as %1").arg(self_));
+        const auto accountLabel = account_ ? tr("Account: %1") : tr("Guest: %1");
+        accountLabel_->setText(accountLabel.arg(self_));
+        accountLabel_->show();
+        feedback_->clear();
         newChat_->setFocus();
         refreshControls();
     });
@@ -156,12 +167,18 @@ QWidget* ChatWindow::buildLogin() {
     key_ = new QLineEdit;
     key_->setObjectName(QStringLiteral("deviceKey"));
     key_->setEchoMode(QLineEdit::Password);
-    key_->setPlaceholderText(tr("Leave empty for guest access"));
+    const auto keyHint = tr("For guest access, leave the device key empty.");
+    key_->setAccessibleDescription(keyHint);
+    key_->setToolTip(keyHint);
     form->addRow(tr("&Nickname"), nickname_);
     form->addRow(tr("&Server IPv4"), host_);
     form->addRow(tr("&Port"), port_);
     form->addRow(tr("Device &key"), key_);
     layout->addLayout(form);
+    auto* keyHelp = new QLabel(keyHint, card);
+    keyHelp->setObjectName(QStringLiteral("deviceKeyHelp"));
+    keyHelp->setWordWrap(true);
+    layout->addWidget(keyHelp);
 
     connect_ = new QPushButton(tr("Connect"));
     connect_->setObjectName(QStringLiteral("connectButton"));
@@ -235,6 +252,8 @@ QWidget* ChatWindow::buildChats() {
     transcript_->setAccessibleName(tr("Conversation messages"));
     transcript_->setReadOnly(true);
     transcript_->setContextMenuPolicy(Qt::CustomContextMenu);
+    transcript_->viewport()->installEventFilter(this);
+    connect(transcript_->verticalScrollBar(), &QScrollBar::valueChanged, this, &ChatWindow::scheduleChatRequests);
     conversationLayout->addWidget(transcript_, 1);
 
     composerBar_ = new QWidget;
@@ -386,6 +405,26 @@ void ChatWindow::buildMenus() {
     connect(view, &QMenu::aboutToShow, this, [this] {
         minimizeAction_->setEnabled(QSystemTrayIcon::isSystemTrayAvailable());
     });
+
+    auto* help = menuBar()->addMenu(tr("&Help"));
+    auto* about = help->addAction(tr("About TerMess"), this, [this] {
+        QMessageBox dialog(QMessageBox::Information, tr("About TerMess"),
+            tr("TerMess v.%1").arg(QCoreApplication::applicationVersion()),
+            QMessageBox::Close, this);
+        const QStringList authors{
+            QStringLiteral("offZenimo"),
+            QStringLiteral("mishaniader-png"),
+            QStringLiteral("VadimKurlenia")
+        };
+        QStringList links;
+        for (const auto& author : authors) {
+            links.append(QStringLiteral("<a href=\"https://github.com/%1\">%1</a>").arg(author));
+        }
+        dialog.setInformativeText(tr("Authors") + QStringLiteral("<br>") + links.join(QStringLiteral("<br>")));
+        dialog.setTextInteractionFlags(Qt::TextBrowserInteraction);
+        dialog.exec();
+    });
+    about->setMenuRole(QAction::AboutRole);
 }
 
 void ChatWindow::setupTray() {
@@ -474,8 +513,31 @@ void ChatWindow::markActiveChatRead() {
     if (auto chat = chats_.find(activeChat_); chat != chats_.end()) {
         chat->unread = 0;
         updateEntry(*chat);
-        runChatRequests();
+        scheduleChatRequests();
     }
+}
+
+bool ChatWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (transcript_ && watched == transcript_->viewport() &&
+        (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
+        scheduleChatRequests();
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
+void ChatWindow::scheduleChatRequests() {
+    if (signedIn_ && !visibilityTimer_.isActive()) {
+        visibilityTimer_.start(0);
+    }
+}
+
+bool ChatWindow::messageBodyVisible(int position) const {
+    QTextCursor cursor(transcript_->document());
+    cursor.setPosition(position);
+    const auto top = transcript_->cursorRect(cursor).top();
+    cursor.movePosition(QTextCursor::EndOfBlock);
+    const auto bottom = transcript_->cursorRect(cursor).bottom();
+    return top < transcript_->viewport()->height() && bottom >= 0;
 }
 
 void ChatWindow::changeEvent(QEvent* event) {
@@ -514,6 +576,8 @@ void ChatWindow::startSession() {
 
 void ChatWindow::endSession(const QString& reason) {
     signedIn_ = false;
+    accountLabel_->clear();
+    accountLabel_->hide();
     syncTray();
     attachments_.reset();
     requestTimer_.stop();
@@ -734,12 +798,15 @@ void ChatWindow::runChatRequests() {
         request("HISTORY " + chat->name.toLatin1(), {Command::history, activeChat_, {}, 0});
         return;
     }
-    if (!isVisible() || isMinimized() || !isActiveWindow()) {
+    if (!isVisible() || isMinimized() || !isActiveWindow() ||
+        !transcript_->isVisible() || bodyOffsets_.size() != chat->messages.size()) {
         return;
     }
-    for (const auto& message : chat->messages) {
+    for (qsizetype i = 0; i < chat->messages.size(); ++i) {
+        const auto& message = chat->messages[i];
         if (message.id != 0 && message.sender != self_ && !message.deleted &&
-            (message.status == "SENT" || message.status == "DELIVERED")) {
+            (message.status == "SENT" || message.status == "DELIVERED") &&
+            messageBodyVisible(bodyOffsets_.at(i))) {
             request("READ " + QByteArray::number(message.id), {Command::read, activeChat_, {}, message.id});
             return;
         }
@@ -813,7 +880,10 @@ void ChatWindow::handleMessage(const QByteArray& command, const QByteArray& fiel
     }
     const auto key = ensureChat(room ? roomName : sender, room);
     appendMessage(key, {id, sender, QString::fromUtf8(rest), "SENT", false, reply}, true);
-    runChatRequests();
+    if (id != 0 && sender != self_) {
+        connection_.send("ACK " + QByteArray::number(id));
+    }
+    scheduleChatRequests();
 }
 
 void ChatWindow::handleState(qint64 id, const QByteArray& status) {
@@ -1056,4 +1126,5 @@ void ChatWindow::renderChat(bool scrollToEnd) {
     }
     rebuildSearch(false);
     scrollbar->setValue(follow ? scrollbar->maximum() : previousScroll);
+    scheduleChatRequests();
 }
