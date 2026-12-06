@@ -63,8 +63,15 @@ jobs:
       - name: Package macOS desktop
         if: runner.os == 'macOS'
         run: |
-          macdeployqt build-desktop/termess-desktop.app
-          ditto -c -k --sequesterRsrc --keepParent build-desktop/termess-desktop.app termess-desktop-macos.zip
+          app=build-desktop/termess-desktop.app
+          qt_plugins="$(qtpaths --query QT_INSTALL_PLUGINS)"
+          permission=libqdarwinbluetoothpermission.dylib
+          bundle_permissions="$app/Contents/PlugIns/permissions"
+          mkdir -p "$bundle_permissions"
+          cp "$qt_plugins/permissions/$permission" "$bundle_permissions/"
+          macdeployqt "$app" -executable="$bundle_permissions/$permission"
+          test -s "$bundle_permissions/$permission"
+          ditto -c -k --sequesterRsrc --keepParent "$app" termess-desktop-macos.zip
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
