@@ -2,6 +2,8 @@
 
 #include "protocol.hpp"
 
+#include <QFile>
+#include <QSslConfiguration>
 #include <QHostAddress>
 #include <QNetworkInterface>
 #include <QNetworkProxy>
@@ -33,11 +35,9 @@ ServerConnection::ServerConnection(QObject* parent) : QObject(parent) {
 
     connect(&timeout_, &QTimer::timeout, this, [this] { stop(tr("The server did not respond.")); });
     connect(&socket_, &QTcpSocket::connected, this, [this] {
-        if (socket_.write(login_) != login_.size()) {
-            stop(tr("Could not send the sign-in request."));
-        }
-        login_.clear();
+        if (!requireTls_) sendLogin();
     });
+    connect(&socket_, &QSslSocket::encrypted, this, &ServerConnection::sendLogin);
     connect(&socket_, &QTcpSocket::readyRead, this, &ServerConnection::receiveLines);
     connect(&socket_, &QTcpSocket::disconnected, this, [this] { stop(tr("Connection closed.")); });
     connect(&socket_, &QTcpSocket::errorOccurred, this, [this](QAbstractSocket::SocketError error) {
@@ -45,6 +45,12 @@ ServerConnection::ServerConnection(QObject* parent) : QObject(parent) {
             stop(socket_.errorString());
         }
     });
+}
+
+void ServerConnection::sendLogin() {
+    if (phase_ != Phase::signingIn || (requireTls_ && !socket_.isEncrypted())) return;
+    if (socket_.write(login_) != login_.size()) stop(tr("Could not send the sign-in request."));
+    login_.clear();
 }
 
 ServerConnection::~ServerConnection() {
@@ -68,7 +74,29 @@ void ServerConnection::open(const QHostAddress& address, quint16 port, const QBy
     phase_ = Phase::signingIn;
     setMode(Mode::connecting);
     timeout_.start(5000);
-    socket_.connectToHost(address, port);
+    requireTls_ = address != QHostAddress::LocalHost || qEnvironmentVariableIsSet("TERMESS_TLS_CA");
+    if (!requireTls_) {
+        socket_.connectToHost(address, port);
+        return;
+    }
+    auto config = QSslConfiguration::defaultConfiguration();
+    config.setProtocol(QSsl::TlsV1_2OrLater);
+    config.setPeerVerifyMode(QSslSocket::VerifyPeer);
+    if (qEnvironmentVariableIsSet("TERMESS_TLS_CA")) {
+        QFile file(qEnvironmentVariable("TERMESS_TLS_CA"));
+        if (!file.open(QIODevice::ReadOnly)) {
+            stop(tr("Cannot open the trusted TLS certificate file."));
+            return;
+        }
+        const auto certificates = QSslCertificate::fromData(file.readAll(), QSsl::Pem);
+        if (certificates.isEmpty()) {
+            stop(tr("No trusted TLS certificates in the configured file."));
+            return;
+        }
+        config.setCaCertificates(certificates);
+    }
+    socket_.setSslConfiguration(config);
+    socket_.connectToHostEncrypted(address.toString(), port);
 }
 
 void ServerConnection::close() {

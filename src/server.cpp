@@ -13,6 +13,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -46,9 +47,31 @@ int startListener(const sockaddr_in& address, int clientLimit) {
     return fd;
 }
 
+short tlsEvent(Client& client, int result) {
+    switch (SSL_get_error(client.ssl.get(), result)) {
+    case SSL_ERROR_WANT_READ: return POLLIN;
+    case SSL_ERROR_WANT_WRITE: return POLLOUT;
+    default: client.disconnected = true; return 0;
+    }
+}
+
+void handshake(Client& client) {
+    ERR_clear_error();
+    int result = SSL_accept(client.ssl.get());
+    if (result == 1) client.handshaking = false;
+    else client.handshakeEvent = tlsEvent(client, result);
+}
+
 void readClient(Client& client, Chat& chat) {
     char buffer[4096];
-    const auto received = recv(client.fd, buffer, sizeof(buffer), 0);
+    if (client.ssl) ERR_clear_error();
+    const auto received = client.ssl ? SSL_read(client.ssl.get(), buffer, sizeof(buffer))
+                                     : recv(client.fd, buffer, sizeof(buffer), 0);
+    if (client.ssl && received <= 0) {
+        client.readEvent = tlsEvent(client, static_cast<int>(received));
+        return;
+    }
+    client.readEvent = 0;
     if (received == 0) {
         client.closeAfterWrite = true;
         return;
@@ -81,7 +104,18 @@ void readClient(Client& client, Chat& chat) {
 }
 
 void writeClient(Client& client) {
-    const auto sent = send(client.fd, client.output.data(), client.output.size(), 0);
+    // OpenSSL requires a retried write to use the original bytes and length.
+    const auto size = client.retryWriteSize ? client.retryWriteSize : client.output.size();
+    if (client.ssl) ERR_clear_error();
+    const auto sent = client.ssl ? SSL_write(client.ssl.get(), client.output.data(), static_cast<int>(size))
+                                 : send(client.fd, client.output.data(), size, 0);
+    if (client.ssl && sent <= 0) {
+        client.writeEvent = tlsEvent(client, static_cast<int>(sent));
+        client.retryWriteSize = size;
+        return;
+    }
+    client.writeEvent = 0;
+    client.retryWriteSize = 0;
     if (sent > 0) {
         client.output.erase(0, static_cast<std::size_t>(sent));
     } else if (sent == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
@@ -89,7 +123,7 @@ void writeClient(Client& client) {
     }
 }
 
-int serve(int listener, std::size_t clientLimit, Storage* storage) {
+int serve(int listener, std::size_t clientLimit, Storage* storage, SSL_CTX* ctx) {
     std::vector<Client> clients;
     Chat chat(clients, storage);
     std::vector<pollfd> watched;
@@ -99,15 +133,22 @@ int serve(int listener, std::size_t clientLimit, Storage* storage) {
     for (;;) {
         watched.clear();
         watched.push_back({listener, POLLIN, 0});
+        int timeout = chat.hasFileUploads() ? 1000 : -1;
         for (const auto& client : clients) {
-            short events = client.closeAfterWrite ? 0 : POLLIN;
+            short events = client.closeAfterWrite ? 0 : (client.readEvent ? client.readEvent : POLLIN);
             if (!client.output.empty()) {
-                events |= POLLOUT;
+                events |= client.writeEvent ? client.writeEvent : POLLOUT;
+            }
+            if (client.handshaking) {
+                events = client.handshakeEvent;
+                if (timeout != 0) timeout = 1000;
+            } else if (client.ssl && !client.closeAfterWrite && SSL_pending(client.ssl.get())) {
+                timeout = 0;
             }
             watched.push_back({client.fd, events, 0});
         }
 
-        if (poll(watched.data(), watched.size(), chat.hasFileUploads() ? 1000 : -1) == -1) {
+        if (poll(watched.data(), watched.size(), timeout) == -1) {
             if (errno == EINTR) {
                 continue;
             }
@@ -124,10 +165,20 @@ int serve(int listener, std::size_t clientLimit, Storage* storage) {
             if (events & (POLLERR | POLLNVAL)) {
                 client.disconnected = true;
             }
-            if (!client.disconnected && !client.closeAfterWrite && (events & (POLLIN | POLLHUP))) {
+            if (client.handshaking) {
+                if (std::chrono::steady_clock::now() >= client.handshakeDeadline || (events & POLLHUP))
+                    client.disconnected = true;
+                else if (!client.disconnected && (events & client.handshakeEvent))
+                    handshake(client);
+                continue;
+            }
+            const short readEvent = client.readEvent ? client.readEvent : POLLIN;
+            const short writeEvent = client.writeEvent ? client.writeEvent : POLLOUT;
+            if (!client.disconnected && !client.closeAfterWrite &&
+                ((events & (readEvent | POLLHUP)) || (client.ssl && SSL_pending(client.ssl.get())))) {
                 readClient(client, chat);
             }
-            if (!client.disconnected && !client.output.empty() && (events & (POLLOUT | POLLHUP))) {
+            if (!client.disconnected && !client.output.empty() && (events & (writeEvent | POLLHUP))) {
                 writeClient(client);
             }
         }
@@ -138,6 +189,7 @@ int serve(int listener, std::size_t clientLimit, Storage* storage) {
         for (auto& client : clients) {
             if (closed(client)) {
                 chat.leave(client);
+                if (client.ssl && !client.disconnected) SSL_shutdown(client.ssl.get());
                 close(client.fd);
             }
         }
@@ -147,7 +199,18 @@ int serve(int listener, std::size_t clientLimit, Storage* storage) {
             const int fd = accept(listener, nullptr, nullptr);
             if (fd != -1) {
                 if (clients.size() < clientLimit && setNonblocking(fd)) {
-                    clients.emplace_back(fd);
+                    auto& client = clients.emplace_back(fd);
+                    if (ctx) {
+                        client.ssl = tls::session(ctx, fd);
+                        if (!client.ssl) {
+                            clients.pop_back();
+                            close(fd);
+                        } else {
+                            client.handshaking = true;
+                            client.handshakeEvent = POLLIN;
+                            client.handshakeDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                        }
+                    }
                 } else {
                     if (clients.size() >= clientLimit) {
                         std::clog << "Connection refused: client limit reached.\n" << std::flush;
@@ -195,6 +258,24 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    tls::Context tlsContext;
+    const char* cert = std::getenv("TERMESS_TLS_CERT");
+    const char* key = std::getenv("TERMESS_TLS_KEY");
+    if (cert || key) {
+        tlsContext = tls::context(TLS_server_method());
+        if (!cert || !key || !tlsContext ||
+            SSL_CTX_use_certificate_chain_file(tlsContext.get(), cert) != 1 ||
+            SSL_CTX_use_PrivateKey_file(tlsContext.get(), key, SSL_FILETYPE_PEM) != 1 ||
+            SSL_CTX_check_private_key(tlsContext.get()) != 1) {
+            std::cerr << "Provide a matching PEM certificate and private key in TERMESS_TLS_CERT and TERMESS_TLS_KEY.\n";
+            ERR_print_errors_fp(stderr);
+            return 1;
+        }
+    } else if (ntohl(address.sin_addr.s_addr) != INADDR_LOOPBACK) {
+        std::cerr << "Network listeners require TERMESS_TLS_CERT and TERMESS_TLS_KEY.\n";
+        return 1;
+    }
+
     std::signal(SIGPIPE, SIG_IGN);
     const int listener = startListener(address, clientLimit);
     if (listener == -1) {
@@ -203,7 +284,7 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "Listening on " << host << ':' << port << '\n' << std::flush;
     std::clog << "Connection limit: " << clientLimit << '\n' << std::flush;
-    const int status = serve(listener, static_cast<std::size_t>(clientLimit), storage ? &*storage : nullptr);
+    const int status = serve(listener, static_cast<std::size_t>(clientLimit), storage ? &*storage : nullptr, tlsContext.get());
     close(listener);
     return status;
 }

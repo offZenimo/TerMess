@@ -22,7 +22,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsqlite3-dev libbluetooth-dev
+          sudo apt-get install -y libssl-dev libsqlite3-dev libbluetooth-dev
       - run: make -j2 test
       - run: make test-load
       - name: Check optional messaging features
