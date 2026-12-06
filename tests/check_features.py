@@ -209,6 +209,33 @@ class FeatureTest(unittest.TestCase):
                 self.assertEqual(bob.exchange("REACT 1 -"), "DETAIL 1 0 - - -")
                 self.assertEqual(bob.line(), "OK REACT 1")
 
+    def test_anonymous_forwarding_stays_anonymous_and_emoji_syncs(self):
+        port = free_port()
+        with serve(port), ExitStack() as stack:
+            alice, bob, cara, legacy = (Peer(stack, port) for _ in range(4))
+            for peer, nick in ((alice, "alice"), (bob, "bob"), (cara, "cara"), (legacy, "legacy")):
+                self.assertEqual(peer.exchange(f"NAME {nick}"), "OK NAME")
+                capability = "CHAT_ACTIONS" if peer is legacy else "CHAT_ACTIONS2"
+                self.assertEqual(peer.exchange(f"CAPS {capability}"), f"OK CAPS {capability}")
+
+            self.assertEqual(alice.exchange("SEND2 bob original text"), "STATE -1 SENT")
+            self.assertEqual(bob.line(), "MSG2 -1 alice 0 original text")
+            self.assertEqual(bob.exchange("REACT -1 fire"), "DETAIL -1 0 - fire -")
+            self.assertEqual(bob.line(), "OK REACT -1")
+            self.assertEqual(alice.line(), "DETAIL -1 0 - fire -")
+            self.assertEqual(bob.exchange("FORWARD cara -1 invalid"), "ERR INVALID_FORWARD_MODE")
+            self.assertEqual(bob.exchange("FORWARD cara -1 anonymous"), "FORWARDED -2 original text")
+            self.assertEqual(bob.line(), "STATE -2 SENT")
+            self.assertEqual(bob.line(), "DETAIL -2 0 - - ~")
+            self.assertEqual(cara.line(), "MSG2 -2 bob 0 original text")
+            self.assertEqual(cara.line(), "DETAIL -2 0 - - ~")
+
+            self.assertEqual(cara.exchange("FORWARD legacy -2"), "FORWARDED -3 original text")
+            self.assertEqual(cara.line(), "STATE -3 SENT")
+            self.assertEqual(cara.line(), "DETAIL -3 0 - - ~")
+            self.assertEqual(legacy.line(), "MSG2 -3 cara 0 original text")
+            self.assertEqual(legacy.line(), "DETAIL -3 0 - - -")
+
     def test_file_relay_preserves_bytes_and_checks_recipient_capabilities(self):
         port = free_port()
         name = base64.b64encode("отчёт.bin".encode()).decode()

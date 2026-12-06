@@ -18,6 +18,31 @@ inline constexpr unsigned maxIncomingFiles = 2;
 inline constexpr int historyPageSize = 20;
 inline constexpr int pinnedHistorySize = 20;
 
+inline constexpr std::string_view anonymousForward = "~";
+
+struct Reaction {
+    std::string_view code;
+    std::string_view emoji;
+};
+
+inline constexpr Reaction reactions[] = {
+    {"like", u8"👍"}, {"heart", u8"❤️"}, {"laugh", u8"😄"}, {"fire", u8"🔥"},
+    {"celebrate", u8"🎉"}, {"clap", u8"👏"}, {"think", u8"🤔"}, {"eyes", u8"👀"},
+    {"surprise", u8"😮"}, {"sad", u8"😢"}, {"angry", u8"😠"}, {"dislike", u8"👎"},
+    {"check", u8"✅"}, {"hug", u8"🤗"}, {"star", u8"⭐"}, {"rocket", u8"🚀"},
+    {"party", u8"🥳"}, {"smile", u8"😊"}, {"pray", u8"🙏"}, {"sparkle", u8"✨"},
+    {"handshake", u8"🤝"}, {"coffee", u8"☕"}, {"idea", u8"💡"}, {"strong", u8"💪"},
+};
+
+inline std::string_view reactionEmoji(std::string_view code) {
+    for (const auto& reaction : reactions) {
+        if (reaction.code == code) {
+            return reaction.emoji;
+        }
+    }
+    return {};
+}
+
 inline int parsePort(std::string_view text) {
     int port = 0;
     options::parseInteger(text, port, 1, 65535);

@@ -40,6 +40,7 @@ struct Client {
     bool disconnected = false;
     bool fileSupport = false;
     bool chatActions = false;
+    bool chatActions2 = false;
     unsigned incomingFiles = 0;
     std::optional<FileUpload> upload;
 
