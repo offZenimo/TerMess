@@ -86,7 +86,25 @@ TERMESS_DEVICE_KEY_FILE=termess-data/bob.key ./build/termess-client bob
 
 ## Резервный чат через Bluetooth
 
-Для прямого чата нужны два устройства с Linux и Bluetooth Classic. Перед сборкой клиента установите заголовки BlueZ (в Debian/Ubuntu пакет `libbluetooth-dev`). Включите Bluetooth на обоих устройствах. Адрес принимающего адаптера можно посмотреть командой `bluetoothctl show`.
+Для прямого чата нужны два устройства с Bluetooth Classic. Консольные клиенты Windows и Linux используют один протокол.
+
+### Windows 10/11
+
+Включите Bluetooth на обоих ПК и выполните сопряжение в настройках Windows. Скопируйте `termess-client.exe` на оба ПК. Готовый x64-клиент доступен в артефакте `termess-bluetooth-windows-x64` успешной Windows-сборки в GitHub Actions (Desktop client). Для сборки из исходников нужны CMake 3.21+ и Visual Studio с компонентом «Разработка классических приложений на C++»:
+
+```powershell
+cmake -S . -B build -A x64 -DTERMESS_BLUETOOTH_ONLY=ON
+cmake --build build --config Release --target termess-client
+```
+
+1. В PowerShell на первом ПК из папки с EXE запустите `.\termess-client.exe alice --bluetooth listen`. После сборки через Visual Studio EXE находится в `build\Release`.
+2. На втором ПК запустите `.\termess-client.exe bob --bluetooth AA:BB:CC:DD:EE:FF`, указав адрес первого ПК. Если адрес не появился в окне Alice, посмотрите его в свойствах Bluetooth-адаптера в диспетчере устройств (вкладка «Дополнительно»).
+3. Alice увидит адрес второго ПК. Введите `/reject` для отказа. Для следующей попытки повторите шаги 1 и 2. Чтобы принять запрос, введите `/accept`.
+4. Когда появится `Chat with ...`, напишите сообщение и нажмите Enter. Проверьте ответ в обратную сторону. Команда `/quit` завершает сеанс.
+
+### Linux
+
+Перед сборкой клиента установите заголовки BlueZ (в Debian/Ubuntu пакет `libbluetooth-dev`). Включите Bluetooth на обоих устройствах. Адрес принимающего адаптера можно посмотреть командой `bluetoothctl show`.
 
 1. На принимающем устройстве запустите `./build/termess-client alice --bluetooth listen`.
 2. На втором устройстве запустите `./build/termess-client bob --bluetooth AA:BB:CC:DD:EE:FF`, указав адрес первого.

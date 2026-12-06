@@ -1,4 +1,4 @@
-#include "protocol.hpp"
+#include "bluetooth_conversation.hpp"
 
 #if defined(__linux__) && __has_include(<bluetooth/rfcomm.h>)
 #include <sys/socket.h>
@@ -12,8 +12,7 @@
 #include <iostream>
 
 namespace {
-constexpr int channel = 17;
-constexpr std::size_t messageLimit = 512;
+using namespace bluetooth;
 
 bool parseAddress(std::string_view text, bdaddr_t& address) {
     if (text.size() != 17) return false;
@@ -41,11 +40,9 @@ bool sendFrame(int fd, std::string line) {
 }
 
 int chat(int fd, const std::string& name, bool host) {
-    std::string peer, network, input;
+    Conversation conversation(name, host, [fd](const std::string& line) { return sendFrame(fd, line); });
+    std::string input;
     bool discard = false;
-    bool approved = !host;
-    if (host) std::cout << "Type /accept or /reject." << std::endl;
-    else std::cout << "Waiting for approval. Type /quit to cancel." << std::endl;
     for (;;) {
         pollfd events[] = {{fd, POLLIN, 0}, {STDIN_FILENO, POLLIN, 0}};
         if (poll(events, 2, -1) < 0) {
@@ -60,25 +57,7 @@ int chat(int fd, const std::string& name, bool host) {
                 std::cout << "Connection closed." << std::endl;
                 return n < 0;
             }
-            if (!approved) return 1;
-            for (ssize_t i = 0; i < n; ++i) {
-                unsigned char c = bytes[i];
-                if (c == '\n') {
-                    if (peer.empty()) {
-                        if (network.compare(0, 5, "NAME ") != 0 ||
-                            !protocol::isValidName(network.substr(5))) return 1;
-                        peer = network.substr(5);
-                        if (!host && !sendFrame(fd, "NAME " + name)) return 1;
-                        std::cout << "Chat with " << peer << ". Type text or /quit." << std::endl;
-                    } else {
-                        std::cout << peer << ": " << network << std::endl;
-                    }
-                    network.clear();
-                } else {
-                    if (network.size() == messageLimit || c < 32 || c == 127) return 1;
-                    network.push_back(c);
-                }
-            }
+            if (conversation.receive({bytes, static_cast<std::size_t>(n)}) == Result::error) return 1;
         }
         if (events[1].revents) {
             char c;
@@ -92,12 +71,10 @@ int chat(int fd, const std::string& name, bool host) {
                 continue;
             }
             if (discard) std::cerr << "Use up to 512 bytes of printable text.\n";
-            else if (input == "/quit" || (!approved && input == "/reject")) return 0;
-            else if (!approved && input == "/accept") {
-                approved = true;
-                if (!sendFrame(fd, "NAME " + name)) return 1;
-            } else if (peer.empty()) std::cerr << "Connection pending.\n";
-            else if (!input.empty() && !sendFrame(fd, input)) return 1;
+            else {
+                const auto result = conversation.input(input);
+                if (result != Result::running) return result == Result::error;
+            }
             input.clear();
             discard = false;
         }
