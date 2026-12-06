@@ -1,6 +1,7 @@
 #include "appearance.hpp"
 
 #include <QApplication>
+#include <QFontDatabase>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
@@ -22,6 +23,15 @@ struct Colors {
 };
 
 }  // namespace
+
+QString reactionFontFamily() {
+    static const auto family = [] {
+        Q_INIT_RESOURCE(termess_reactions);
+        const auto font = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/TerMessReactions.ttf"));
+        return QFontDatabase::applicationFontFamilies(font).value(0);
+    }();
+    return family;
+}
 
 QIcon desktopIcon() {
     QPixmap mark(64, 64);

@@ -46,6 +46,11 @@ add_library(termess-desktop-ui STATIC
 )
 target_include_directories(termess-desktop-ui PUBLIC desktop PRIVATE src)
 target_link_libraries(termess-desktop-ui PUBLIC Qt6::Widgets Qt6::Network)
+qt_add_resources(termess-desktop-ui "termess_reactions"
+    PREFIX "/fonts"
+    BASE "desktop/fonts"
+    FILES "desktop/fonts/TerMessReactions.ttf"
+)
 
 qt_add_executable(termess-desktop desktop/main.cpp)
 set_target_properties(termess-desktop PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)

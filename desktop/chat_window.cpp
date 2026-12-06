@@ -1121,6 +1121,11 @@ void ChatWindow::handleResponse(const QByteArray& line) {
         while (history_.size() > maxVisibleMessages) {
             history_.removeFirst();
         }
+        for (const auto& saved : std::as_const(history_)) {
+            if (saved.id > 0 && saved.sender != self_ && saved.status == "SENT" && !saved.deleted) {
+                connection_.send("ACK " + QByteArray::number(saved.id));
+            }
+        }
         messages = std::exchange(history_, {});
         if (pending_.chat == activeChat_) {
             renderChat(true);
@@ -1214,9 +1219,6 @@ void ChatWindow::renderChat(bool scrollToEnd) {
             label += QStringLiteral(" · ") + tr("Pinned");
         }
         const auto reactions = reactionIcon(message.senderReaction) + reactionIcon(message.recipientReaction);
-        if (!reactions.isEmpty() && !message.deleted) {
-            label += QStringLiteral(" · ") + reactions;
-        }
         cursor.insertText(label, author);
         if (!message.forwardedFrom.isEmpty() && !message.deleted) {
             cursor.insertText(tr(" · Forwarded from "), author);
@@ -1226,6 +1228,15 @@ void ChatWindow::renderChat(bool scrollToEnd) {
             link.setForeground(palette().link());
             link.setFontUnderline(true);
             cursor.insertText(message.forwardedFrom, link);
+        }
+        if (!reactions.isEmpty() && !message.deleted) {
+            cursor.insertText(QStringLiteral(" · "), author);
+            auto reaction = normal;
+            const auto family = reactionFontFamily();
+            if (!family.isEmpty()) {
+                reaction.setFontFamilies(QStringList{family});
+            }
+            cursor.insertText(reactions, reaction);
         }
         QTextBlockFormat body;
         body.setProperty(messageIdProperty, message.id);

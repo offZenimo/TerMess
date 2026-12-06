@@ -1,3 +1,4 @@
+#include "appearance.hpp"
 #include "chat_window.hpp"
 #include "server_connection.hpp"
 
@@ -135,9 +136,14 @@ class DesktopTest final : public QObject {
 private slots:
     void receivesFragmentedFramesAndRejectsOversizedResponse();
     void clientShowsSignInErrorAndCanRetry();
+    void loadsBundledReactionFont();
     void acknowledgesArrivalAndReadsOnlyVisibleMessages();
     void chatsWithExistingServer();
 };
+
+void DesktopTest::loadsBundledReactionFont() {
+    QCOMPARE(reactionFontFamily(), QStringLiteral("TerMess Reactions"));
+}
 
 void DesktopTest::acknowledgesArrivalAndReadsOnlyVisibleMessages() {
     QTcpServer server;

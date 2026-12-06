@@ -1,5 +1,6 @@
 #include "chat_window.hpp"
 
+#include "appearance.hpp"
 #include "protocol.hpp"
 
 #include <QApplication>
@@ -323,10 +324,16 @@ void ChatWindow::chooseReaction(qint64 id) {
     dialog.setObjectName(QStringLiteral("emojiReactionDialog"));
     auto* layout = new QGridLayout(&dialog);
     QByteArray code;
+    const auto family = reactionFontFamily();
     int index = 0;
     for (const auto& reaction : protocol::reactions) {
         auto* button = new QPushButton(QString::fromUtf8(reaction.emoji.data(), reaction.emoji.size()), &dialog);
         const QByteArray value(reaction.code.data(), reaction.code.size());
+        if (!family.isEmpty()) {
+            auto font = button->font();
+            font.setFamily(family);
+            button->setFont(font);
+        }
         button->setAccessibleName(button->text());
         button->setMinimumSize(44, 34);
         layout->addWidget(button, index / 6, index % 6);
