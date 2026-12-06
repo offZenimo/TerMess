@@ -63,6 +63,35 @@ class Peer:
 
 
 class FeatureTest(unittest.TestCase):
+    def test_account_block_list_applies_to_text_and_files_after_restart(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as temp:
+            database = pathlib.Path(temp).resolve() / "blocklist.sqlite"
+            for restarting in (False, True):
+                with ExitStack() as stack:
+                    stack.enter_context(serve(port, HOST, 16, database))
+                    alice = Peer(stack, port)
+                    self.assertEqual(alice.exchange("AUTH alice " + "a" * 64), "OK NAME")
+                    if restarting:
+                        self.assertEqual(alice.exchange("SEND2 bob queued text"), "ERR RECIPIENT_OFFLINE")
+                    bob = Peer(stack, port)
+                    self.assertEqual(bob.exchange("AUTH bob " + "b" * 64), "OK NAME")
+                    if not restarting:
+                        self.assertEqual(bob.exchange("BLOCK bob"), "ERR INVALID_BLOCK_TARGET")
+                        self.assertEqual(bob.exchange("BLOCK alice"), "OK BLOCK alice")
+                    self.assertEqual(bob.exchange("BLOCKS"), "BLOCKED alice")
+                    self.assertEqual(bob.line(), "OK BLOCKS")
+                    self.assertEqual(alice.exchange("SEND2 bob hello"), "ERR RECIPIENT_OFFLINE")
+                    self.assertEqual(bob.exchange("SEND2 alice hello"), "ERR CONTACT_BLOCKED")
+                    self.assertEqual(alice.exchange("CAPS FILES"), "OK CAPS FILES")
+                    self.assertEqual(bob.exchange("CAPS FILES"), "OK CAPS FILES")
+                    self.assertEqual(alice.exchange("FILE BEGIN USER bob 0 ZmlsZQ=="), "ERR FILE_NO_RECIPIENT")
+                    if restarting:
+                        self.assertEqual(bob.exchange("UNBLOCK alice"), "OK UNBLOCK alice")
+                        self.assertEqual(bob.exchange("BLOCKS"), "OK BLOCKS")
+                        self.assertEqual(alice.exchange("SEND2 bob restored"), "STATE 1 SENT")
+                        self.assertEqual(bob.line(), "MSG2 1 alice 0 restored")
+
     def test_guest_receipts_group_presence_and_reply_authorization(self):
         port = free_port()
         with serve(port), ExitStack() as stack:
@@ -281,6 +310,18 @@ class FeatureTest(unittest.TestCase):
             self.assertEqual(bob.line(), "OK LEAVE team")
             self.assertEqual(cara.line(), f"FILE CANCEL {file_id}")
             self.assertEqual(alice.line(), f"ERR FILE_PEER_LOST {file_id}")
+
+            self.assertEqual(alice.exchange("CAPS FILES2"), "OK CAPS FILES2")
+            larger = 5 * 1024 * 1024 + 1
+            caption = base64.b64encode("Подпись".encode()).decode()
+            self.assertEqual(alice.exchange(f"FILE BEGIN USER bob {larger} {name}"), "ERR FILE_RECIPIENT_LIMIT")
+            self.assertEqual(alice.exchange(f"FILE BEGIN USER bob 0 {name} {caption}"), "ERR FILE_RECIPIENT_LIMIT")
+            self.assertEqual(bob.exchange("CAPS FILES2"), "OK CAPS FILES2")
+            self.assertEqual(alice.exchange(f"FILE BEGIN USER bob {10 * 1024 * 1024 + 1} {name}"), "ERR FILE_INVALID")
+            file_id = alice.exchange(f"FILE BEGIN USER bob {larger} {name} {caption}").split()[-1]
+            self.assertEqual(bob.line(), f"FILE START {file_id} alice - {larger} {name} {caption}")
+            self.assertEqual(alice.exchange(f"FILE CANCEL {file_id}"), f"OK FILE CANCEL {file_id}")
+            self.assertEqual(bob.line(), f"FILE CANCEL {file_id}")
 
     def test_terminal_reconnects_after_server_restart(self):
         port = free_port()

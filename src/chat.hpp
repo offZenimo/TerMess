@@ -35,10 +35,12 @@ struct Client {
     std::string output;
     std::string presence = "online";
     std::set<std::string, std::less<>> rooms;
+    std::set<std::string, std::less<>> blockedUsers;
     bool authenticated = false;
     bool closeAfterWrite = false;
     bool disconnected = false;
     bool fileSupport = false;
+    bool extendedFiles = false;
     bool chatActions = false;
     bool chatActions2 = false;
     unsigned incomingFiles = 0;
@@ -73,6 +75,8 @@ private:
     void storeMessage(const Message& message);
     void changeMessage(Client& client, std::string_view command, std::string_view args);
     void setPresence(Client& client, std::string_view value);
+    void setBlocked(Client& client, std::string_view peer, bool blocked);
+    bool blocksSender(const Client* peer, std::string_view recipient, std::string_view sender) const;
     void search(Client& client, std::string_view prefix);
     void group(Client& client, std::string_view command, std::string_view args);
     void profile(Client& client, std::string_view command, std::string_view args);

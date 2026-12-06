@@ -61,11 +61,17 @@ void Chat::beginFile(Client& client, std::string_view args) {
     const auto kind = takeField(args);
     const auto target = takeField(args);
     const auto size = takeField(args);
-    const auto nameLength = base64Size(args);
+    const auto name = takeField(args);
+    const auto caption = args;
+    const auto nameLength = base64Size(name);
+    const auto captionLength = base64Size(caption);
     std::size_t bytes = 0;
+    const auto limit = client.extendedFiles ? protocol::maxExtendedFileBytes : protocol::maxFileBytes;
     if ((kind != "USER" && kind != "ROOM") || !protocol::isValidName(target) ||
-        !options::parseInteger(size, bytes, std::size_t{0}, protocol::maxFileBytes) ||
-        nameLength == 0 || nameLength > protocol::maxFileNameBytes) {
+        !options::parseInteger(size, bytes, std::size_t{0}, limit) ||
+        nameLength == 0 || nameLength > protocol::maxFileNameBytes ||
+        (!caption.empty() && (!client.extendedFiles || captionLength == 0 ||
+                              captionLength > protocol::maxFileCaptionBytes))) {
         client.queue("ERR FILE_INVALID");
         return;
     }
@@ -84,6 +90,11 @@ void Chat::beginFile(Client& client, std::string_view args) {
         }
     } else {
         const auto* peer = findClient(target);
+        if (client.blockedUsers.find(target) != client.blockedUsers.end() ||
+            blocksSender(peer, target, client.name)) {
+            client.queue("ERR FILE_NO_RECIPIENT");
+            return;
+        }
         if (peer != nullptr && !peer->fileSupport) {
             client.queue("ERR FILE_UNSUPPORTED");
             return;
@@ -97,7 +108,12 @@ void Chat::beginFile(Client& client, std::string_view args) {
         return;
     }
     for (const int fd : upload.recipients) {
-        if (fileRecipient(fd)->incomingFiles >= protocol::maxIncomingFiles) {
+        const auto* peer = fileRecipient(fd);
+        if (!peer->extendedFiles && (bytes > protocol::maxFileBytes || !caption.empty())) {
+            client.queue("ERR FILE_RECIPIENT_LIMIT");
+            return;
+        }
+        if (peer->incomingFiles >= protocol::maxIncomingFiles) {
             client.queue("ERR FILE_BUSY");
             return;
         }
@@ -105,8 +121,12 @@ void Chat::beginFile(Client& client, std::string_view args) {
 
     const auto id = std::to_string(nextFileId++);
     const auto room = upload.room.empty() ? "-" : upload.room;
-    const auto start = "FILE START " + id + " " + client.name + " " + room + " " +
-        std::to_string(bytes) + " " + std::string(args);
+    auto start = "FILE START " + id + " " + client.name + " " + room + " " +
+        std::to_string(bytes) + " " + std::string(name);
+    if (!caption.empty()) {
+        start += ' ';
+        start += caption;
+    }
     if (!relayFile(upload, start)) {
         client.queue("ERR FILE_BUSY");
         return;

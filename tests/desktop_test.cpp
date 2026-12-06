@@ -1,9 +1,11 @@
+#include "appearance.hpp"
 #include "chat_window.hpp"
 #include "server_connection.hpp"
 
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QDialog>
 #include <QDir>
 #include <QFileDialog>
@@ -15,13 +17,16 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QTabBar>
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextBrowser>
 #include <QTextBlock>
+#include <QTreeWidget>
 #include <QUrl>
 
 #include <functional>
@@ -133,8 +138,66 @@ class DesktopTest final : public QObject {
 private slots:
     void receivesFragmentedFramesAndRejectsOversizedResponse();
     void clientShowsSignInErrorAndCanRetry();
+    void loadsBundledReactionFont();
+    void acknowledgesArrivalAndReadsOnlyVisibleMessages();
     void chatsWithExistingServer();
 };
+
+void DesktopTest::loadsBundledReactionFont() {
+    QCOMPARE(reactionFontFamily(), QStringLiteral("TerMess Reactions"));
+}
+
+void DesktopTest::acknowledgesArrivalAndReadsOnlyVisibleMessages() {
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    ChatWindow window;
+    window.resize(640, 420);
+    login(window, server.serverPort(), QStringLiteral("alice"));
+    QTRY_VERIFY(server.hasPendingConnections());
+    auto* peer = server.nextPendingConnection();
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("NAME alice\n"));
+    peer->write("OK NAME\nOK CAPS FILES\nOK CAPS CHAT_ACTIONS\nOK CAPS CHAT_ACTIONS2\nOK CAPS FILES2\n");
+    for (const auto* capability : {"CAPS FILES\n", "CAPS CHAT_ACTIONS\n", "CAPS CHAT_ACTIONS2\n", "CAPS FILES2\n"}) {
+        QTRY_VERIFY(peer->canReadLine());
+        QCOMPARE(peer->readLine(), QByteArray(capability));
+    }
+
+    peer->write("MSG2 -1 bob 0 first message\n");
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("ACK -1\n"));
+    auto* chats = widget<QListWidget>(window, "chatList");
+    QTRY_COMPARE(chats->count(), 1);
+    window.activateWindow();
+    QTRY_VERIFY(window.isActiveWindow());
+    chats->setCurrentRow(0);
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("READ -1\n"));
+    peer->write("OK READ -1\n");
+
+    auto* transcript = widget<QTextBrowser>(window, "transcript");
+    auto* scroll = transcript->verticalScrollBar();
+    for (int id = 2; id <= 28; ++id) {
+        const auto number = QByteArray::number(-id);
+        peer->write("MSG2 " + number + " bob 0 filler " + number + '\n');
+        QTRY_VERIFY(peer->canReadLine());
+        QCOMPARE(peer->readLine(), "ACK " + number + '\n');
+        QTRY_VERIFY(peer->canReadLine());
+        QCOMPARE(peer->readLine(), "READ " + number + '\n');
+        peer->write("OK READ " + number + '\n');
+    }
+    QVERIFY(scroll->maximum() > 0);
+    scroll->setValue(0);
+    peer->write("MSG2 -29 bob 0 below the viewport\n");
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("ACK -29\n"));
+    QTest::qWait(50);
+    QVERIFY(!peer->canReadLine());
+    scroll->setValue(scroll->maximum());
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("READ -29\n"));
+    peer->write("OK READ -29\n");
+}
 
 void DesktopTest::receivesFragmentedFramesAndRejectsOversizedResponse() {
     QTcpServer server;
@@ -163,13 +226,15 @@ void DesktopTest::receivesFragmentedFramesAndRejectsOversizedResponse() {
     QCOMPARE(peer->readLine(), QByteArray("CAPS CHAT_ACTIONS\n"));
     QTRY_VERIFY(peer->canReadLine());
     QCOMPARE(peer->readLine(), QByteArray("CAPS CHAT_ACTIONS2\n"));
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("CAPS FILES2\n"));
 
     QVERIFY(!connection.send("POST room text\nQUIT"));
     QVERIFY(connection.send("SEND2 bob hello"));
     QTRY_VERIFY(peer->canReadLine());
     QCOMPARE(peer->readLine(), QByteArray("SEND2 bob hello\n"));
 
-    peer->write(" bob second\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\n");
+    peer->write(" bob second\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\n");
     QTRY_COMPARE(frames.size(), 2);
     QCOMPARE(frames.at(1).at(0).toByteArray(), QByteArray("MSG bob second"));
     peer->write(QByteArray(4096, 'x'));
@@ -286,11 +351,30 @@ void DesktopTest::chatsWithExistingServer() {
 
     bob.activateWindow();
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Copy message")));
+    QCOMPARE(QApplication::clipboard()->text(), text);
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("High"), QStringLiteral("Importance")));
+    auto* conversationTabs = widget<QTabBar>(bob, "conversationTabs");
+    conversationTabs->setCurrentIndex(1);
+    auto* importantMessages = widget<QTreeWidget>(bob, "importantMessages");
+    QVERIFY(importantMessages->isVisible());
+    QCOMPARE(importantMessages->topLevelItemCount(), 1);
+    QCOMPARE(importantMessages->topLevelItem(0)->text(0), QStringLiteral("High"));
+    QCOMPARE(importantMessages->topLevelItem(0)->child(0)->text(0), text);
+    conversationTabs->setCurrentIndex(0);
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Reply")));
+    QVERIFY(widget<QPushButton>(bob, "replyPreview")->isVisible());
+    const auto reply = QStringLiteral("Reply from Bob");
+    sendMessage(bob, reply);
+    auto* alicesTranscript = widget<QTextBrowser>(alice, "transcript");
+    QTRY_VERIFY(alicesTranscript->toPlainText().contains(reply));
+    QVERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("Reply to #1")));
+    QTRY_VERIFY(!widget<QPushButton>(bob, "replyPreview")->isVisible());
+    QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Pin message")));
     QTRY_VERIFY(widget<QPushButton>(alice, "pinnedMessages")->isVisible());
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("👍 Like"), QStringLiteral("React")));
-    auto* alicesTranscript = widget<QTextBrowser>(alice, "transcript");
     QTRY_VERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("👍")));
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("More emoji…"), QStringLiteral("React"), [] {
@@ -314,7 +398,8 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Forward message…"), {},
         forwardDialogInput(QStringLiteral("alice"), false)));
-    QTRY_VERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("Forwarded message")));
+    QTRY_COMPARE(alicesTranscript->toPlainText().count(text), 3);
+    QVERIFY(!alicesTranscript->toPlainText().contains(QStringLiteral("Forwarded message")));
     QCOMPARE(alicesTranscript->toHtml().count(QStringLiteral("termess-author:alice")), 1);
 
     const auto latest = QStringLiteral("A newer message");
@@ -332,6 +417,12 @@ void DesktopTest::chatsWithExistingServer() {
     QCOMPARE(pinnedPreview->text(), latest);
     pinnedPreview->click();
     QVERIFY(alicesTranscript->textCursor().block().next().text() == latest);
+    QVERIFY(triggerMessageAction(alice, reply, QStringLiteral("Delete for me")));
+    QVERIFY(!alicesTranscript->toPlainText().contains(reply));
+    QVERIFY(bobsTranscript->toPlainText().contains(reply));
+    QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
+    QVERIFY(triggerMessageAction(bob, reply, QStringLiteral("Delete for everyone")));
+    QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("Message deleted")));
 
     const auto path = directory.filePath(QStringLiteral("данные.bin"));
     QByteArray payload(1741, '\0');
@@ -346,9 +437,13 @@ void DesktopTest::chatsWithExistingServer() {
 
     auto* attach = widget<QPushButton>(alice, "attachButton");
     QTRY_VERIFY(attach->isEnabled());
+    QTRY_VERIFY(!attach->toolTip().isEmpty());
+    const auto caption = QStringLiteral("Подпись к вложению");
+    widget<QLineEdit>(alice, "composer")->setText(caption);
     selectFileInDialog(alice, path);
     attach->click();
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("данные.bin")));
+    QVERIFY(bobsTranscript->toPlainText().contains(caption));
     QTRY_COMPARE(attach->text(), QStringLiteral("Attach file…"));
     const QRegularExpression linkPattern(QStringLiteral(R"rx(href="(termess-attachment:[0-9]+)")rx"));
     const auto link = linkPattern.match(bobsTranscript->toHtml());
@@ -360,6 +455,10 @@ void DesktopTest::chatsWithExistingServer() {
     QFile saved(savePath);
     QVERIFY(saved.open(QIODevice::ReadOnly));
     QCOMPARE(saved.readAll(), payload);
+    QVERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("View saved file")));
+    QVERIFY(triggerMessageAction(bob, caption, QStringLiteral("Forward attachment…"), {},
+        forwardDialogInput(QStringLiteral("alice"), false)));
+    QTRY_COMPARE(alicesTranscript->toPlainText().count(caption), 2);
 
     QTRY_VERIFY(widget<QPushButton>(bob, "joinRoom")->isEnabled());
     openDialog(alice, "joinRoom", QStringLiteral("team"));
@@ -384,6 +483,10 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(widget<QTextEdit>(restored, "transcript")->toPlainText().contains(text));
     QVERIFY(!widget<QTextEdit>(restored, "transcript")->toPlainText().contains(QStringLiteral("данные.bin")));
     QTRY_VERIFY(widget<QPushButton>(restored, "pinnedMessages")->isVisible());
+    widget<QTabBar>(restored, "conversationTabs")->setCurrentIndex(1);
+    const auto* restoredPriority = widget<QTreeWidget>(restored, "importantMessages")->topLevelItem(0);
+    QVERIFY(restoredPriority && restoredPriority->childCount() == 1);
+    QCOMPARE(restoredPriority->child(0)->text(0), text);
     QVERIFY(widget<QTextEdit>(restored, "transcript")->toPlainText().contains(QStringLiteral("Forwarded from alice")));
 
     server.terminate();

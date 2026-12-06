@@ -12,11 +12,14 @@ inline constexpr std::size_t maxLineLength = 1024;
 inline constexpr std::size_t maxNameLength = 24;
 inline constexpr std::size_t maxResponseLength = maxLineLength + 128;
 inline constexpr std::size_t maxFileBytes = 5 * 1024 * 1024;
+inline constexpr std::size_t maxExtendedFileBytes = 10 * 1024 * 1024;
 inline constexpr std::size_t maxFileNameBytes = 180;
+inline constexpr std::size_t maxFileCaptionBytes = 256;
 inline constexpr std::size_t maxFileChunkBytes = 720;
 inline constexpr unsigned maxIncomingFiles = 2;
 inline constexpr int historyPageSize = 20;
 inline constexpr int pinnedHistorySize = 20;
+inline constexpr std::size_t maxBlockedUsers = 256;
 
 inline constexpr std::string_view anonymousForward = "~";
 

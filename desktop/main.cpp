@@ -10,6 +10,7 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("TerMess"));
     app.setApplicationName(QStringLiteral("TerMess"));
+    app.setApplicationVersion(QStringLiteral(TERMESS_BUILD_VERSION));
 
     QSettings settings;
     const auto language = settings.value(QStringLiteral("language"), QStringLiteral("system")).toString();

@@ -4,6 +4,178 @@
     <context>
         <name>ChatWindow</name>
         <message>
+            <source>Important</source>
+            <translation>Важное</translation>
+        </message>
+        <message>
+            <source>Important messages</source>
+            <translation>Важные сообщения</translation>
+        </message>
+        <message>
+            <source>Importance</source>
+            <translation>Важность</translation>
+        </message>
+        <message>
+            <source>Clear importance</source>
+            <translation>Убрать отметку</translation>
+        </message>
+        <message>
+            <source>Low</source>
+            <translation>Низкая</translation>
+        </message>
+        <message>
+            <source>Medium</source>
+            <translation>Средняя</translation>
+        </message>
+        <message>
+            <source>High</source>
+            <translation>Высокая</translation>
+        </message>
+        <message>
+            <source>No important messages in loaded history.</source>
+            <translation>В загруженной истории нет важных сообщений.</translation>
+        </message>
+        <message>
+            <source>Block user…</source>
+            <translation>Заблокировать пользователя…</translation>
+        </message>
+        <message>
+            <source>Blocked users…</source>
+            <translation>Заблокированные пользователи…</translation>
+        </message>
+        <message>
+            <source>Block user</source>
+            <translation>Заблокировать пользователя</translation>
+        </message>
+        <message>
+            <source>Nickname to block</source>
+            <translation>Ник пользователя для блокировки</translation>
+        </message>
+        <message>
+            <source>Blocked users</source>
+            <translation>Заблокированные пользователи</translation>
+        </message>
+        <message>
+            <source>Select a user to unblock</source>
+            <translation>Выберите пользователя для разблокировки</translation>
+        </message>
+        <message>
+            <source>Unblock</source>
+            <translation>Разблокировать</translation>
+        </message>
+        <message>
+            <source>Blocked %1.</source>
+            <translation>Пользователь %1 заблокирован.</translation>
+        </message>
+        <message>
+            <source>Unblocked %1.</source>
+            <translation>Пользователь %1 разблокирован.</translation>
+        </message>
+        <message>
+            <source>No blocked users.</source>
+            <translation>Заблокированных пользователей нет.</translation>
+        </message>
+        <message>
+            <source>Wait for the current request to finish.</source>
+            <translation>Дождитесь завершения текущего запроса.</translation>
+        </message>
+        <message>
+            <source>Enter another user's nickname.</source>
+            <translation>Введите ник другого пользователя.</translation>
+        </message>
+        <message>
+            <source>This server does not support blocked users.</source>
+            <translation>Этот сервер не поддерживает блокировку пользователей.</translation>
+        </message>
+        <message>
+            <source>Unblock this user before sending a message.</source>
+            <translation>Разблокируйте пользователя перед отправкой сообщения.</translation>
+        </message>
+        <message>
+            <source>The blocked users list is full.</source>
+            <translation>Список заблокированных пользователей заполнен.</translation>
+        </message>
+        <message>
+            <source>Go to message</source>
+            <translation>Перейти к сообщению</translation>
+        </message>
+        <message>
+            <source>Cancel reply</source>
+            <translation>Отменить ответ</translation>
+        </message>
+        <message>
+            <source>Reply to #%1</source>
+            <translation>Ответ на #%1</translation>
+        </message>
+        <message>
+            <source>Notes</source>
+            <translation>Заметки</translation>
+        </message>
+        <message>
+            <source>Copy message</source>
+            <translation>Копировать сообщение</translation>
+        </message>
+        <message>
+            <source>Reply</source>
+            <translation>Ответить</translation>
+        </message>
+        <message>
+            <source>Delete for me</source>
+            <translation>Удалить у себя</translation>
+        </message>
+        <message>
+            <source>Delete for everyone</source>
+            <translation>Удалить у всех</translation>
+        </message>
+        <message>
+            <source>Forward attachment…</source>
+            <translation>Переслать вложение…</translation>
+        </message>
+        <message>
+            <source>Forward attachment</source>
+            <translation>Переслать вложение</translation>
+        </message>
+        <message>
+            <source>View saved file</source>
+            <translation>Посмотреть сохранённый файл</translation>
+        </message>
+        <message>
+            <source>Save file</source>
+            <translation>Сохранить файл</translation>
+        </message>
+        <message>
+            <source>The saved file is no longer available.</source>
+            <translation>Сохранённый файл больше недоступен.</translation>
+        </message>
+        <message>
+            <source>Could not preview the image.</source>
+            <translation>Не удалось открыть изображение.</translation>
+        </message>
+        <message>
+            <source>Text in the message field becomes a file caption.</source>
+            <translation>Текст в поле сообщения станет подписью к файлу.</translation>
+        </message>
+        <message>
+            <source>&amp;Help</source>
+            <translation>&amp;Справка</translation>
+        </message>
+        <message>
+            <source>About TerMess</source>
+            <translation>О программе TerMess</translation>
+        </message>
+        <message>
+            <source>TerMess v.%1</source>
+            <translation>TerMess v.%1</translation>
+        </message>
+        <message>
+            <source>Authors</source>
+            <translation>Авторы</translation>
+        </message>
+        <message>
+            <source>Guest: %1</source>
+            <translation>Гость: %1</translation>
+        </message>
+        <message>
             <source> (%1 unread)</source>
             <translation> (новых: %1)</translation>
         </message>
@@ -88,8 +260,8 @@
             <translation>Выйдите из одной из комнат, прежде чем войти в новую.</translation>
         </message>
         <message>
-            <source>Leave empty for guest access</source>
-            <translation>Оставьте пустым для входа гостем</translation>
+            <source>For guest access, leave the device key empty.</source>
+            <translation>Для входа гостем оставьте ключ устройства пустым.</translation>
         </message>
         <message>
             <source>Leave room</source>
@@ -180,8 +352,8 @@
             <translation>Показать или скрыть список чатов</translation>
         </message>
         <message>
-            <source>Signed in as %1</source>
-            <translation>Вы вошли как %1</translation>
+            <source>Account: %1</source>
+            <translation>Аккаунт: %1</translation>
         </message>
         <message>
             <source>System</source>
@@ -457,6 +629,26 @@
     </context>
 <context>
     <name>AttachmentTransfer</name>
+        <message>
+            <source>Files may be up to %1 MiB.</source>
+            <translation>Максимальный размер файла — %1 МиБ.</translation>
+        </message>
+        <message>
+            <source>This attachment is no longer available.</source>
+            <translation>Это вложение больше недоступно.</translation>
+        </message>
+        <message>
+            <source>The file caption exceeds 256 UTF-8 bytes.</source>
+            <translation>Подпись к файлу длиннее 256 байт в UTF-8.</translation>
+        </message>
+        <message>
+            <source>This server does not support file captions.</source>
+            <translation>Этот сервер не поддерживает подписи к файлам.</translation>
+        </message>
+        <message>
+            <source>A recipient uses a client that accepts up to 5 MiB and cannot receive captions.</source>
+            <translation>Клиент получателя принимает файлы до 5 МиБ без подписей.</translation>
+        </message>
     <message>
         <source>The file transfer timed out.</source>
         <translation>Сервер не ответил при передаче файла.</translation>

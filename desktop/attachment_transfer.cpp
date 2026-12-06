@@ -40,7 +40,7 @@ AttachmentTransfer::AttachmentTransfer(ServerConnection& connection) : connectio
     });
 }
 
-void AttachmentTransfer::sendFile(const QString& path, const QString& chat) {
+void AttachmentTransfer::sendFile(const QString& path, const QString& chat, const QString& caption) {
     if (isSending() || !connection_.supportsFiles() || chat.size() < 2) {
         return;
     }
@@ -51,12 +51,29 @@ void AttachmentTransfer::sendFile(const QString& path, const QString& chat) {
         return;
     }
 
-    const auto name = info.fileName();
-    const auto nameBytes = name.toUtf8();
-    const auto size = source_.size();
-    if (size < 0 || size > static_cast<qint64>(protocol::maxFileBytes)) {
+    beginSend(chat, {info.fileName(), {}, caption}, source_.size());
+}
+
+void AttachmentTransfer::forwardFile(quint64 id, const QString& chat) {
+    if (isSending() || !connection_.supportsFiles() || chat.size() < 2) {
+        return;
+    }
+    const auto file = cachedFile(id);
+    if (!file) {
+        emit problem(tr("This attachment is no longer available."));
+        return;
+    }
+    beginSend(chat, *file, file->contents.size());
+}
+
+void AttachmentTransfer::beginSend(const QString& chat, File file, qint64 size) {
+    const auto nameBytes = file.name.toUtf8();
+    const auto caption = file.caption.toUtf8();
+    const auto extended = connection_.supportsExtendedFiles();
+    const auto maxBytes = extended ? protocol::maxExtendedFileBytes : protocol::maxFileBytes;
+    if (size < 0 || size > static_cast<qint64>(maxBytes)) {
         source_.close();
-        emit problem(tr("Files may be up to 5 MiB."));
+        emit problem(tr("Files may be up to %1 MiB.").arg(maxBytes / (1024 * 1024)));
         return;
     }
     if (nameBytes.isEmpty() || nameBytes.size() > static_cast<qsizetype>(protocol::maxFileNameBytes)) {
@@ -64,12 +81,23 @@ void AttachmentTransfer::sendFile(const QString& path, const QString& chat) {
         emit problem(tr("The file name exceeds 180 UTF-8 bytes."));
         return;
     }
+    if ((!extended && !caption.isEmpty()) ||
+        caption.size() > static_cast<qsizetype>(protocol::maxFileCaptionBytes)) {
+        source_.close();
+        emit problem(extended ? tr("The file caption exceeds 256 UTF-8 bytes.")
+                              : tr("This server does not support file captions."));
+        return;
+    }
 
     const auto kind = chat.startsWith(QLatin1Char('#')) ? "ROOM " : "USER ";
-    outgoing_ = Outgoing{chat, name, size, size, 0, Step::begin, false, {}};
+    outgoing_ = Outgoing{chat, std::move(file), size, size, 0, Step::begin, false, {}};
     emit sendingChanged();
-    queue(QByteArray("FILE BEGIN ") + kind + chat.mid(1).toLatin1() + ' ' + QByteArray::number(size) +
-          ' ' + nameBytes.toBase64());
+    auto command = QByteArray("FILE BEGIN ") + kind + chat.mid(1).toLatin1() + ' ' + QByteArray::number(size) +
+        ' ' + nameBytes.toBase64();
+    if (!caption.isEmpty()) {
+        command += ' ' + caption.toBase64();
+    }
+    queue(command);
 }
 
 void AttachmentTransfer::cancelSend() {
@@ -92,8 +120,12 @@ void AttachmentTransfer::advanceSend() {
     const auto id = QByteArray::number(upload.id);
     if (!upload.cancelRequested && upload.remaining > 0) {
         const auto count = qMin<qint64>(upload.remaining, protocol::maxFileChunkBytes);
-        const auto chunk = source_.read(count);
+        const auto chunk = source_.isOpen() ? source_.read(count)
+            : upload.file.contents.mid(upload.size - upload.remaining, count);
         if (chunk.size() == count) {
+            if (source_.isOpen()) {
+                upload.file.contents.append(chunk);
+            }
             upload.remaining -= chunk.size();
             upload.waiting = Step::data;
             queue("FILE DATA " + id + ' ' + chunk.toBase64());
@@ -128,9 +160,13 @@ void AttachmentTransfer::processAcknowledgement(const QList<QByteArray>& fields)
         if (outgoing_->waiting == Step::data && action == "DATA") {
             advanceSend();
         } else if (outgoing_->waiting == Step::end && action == "END") {
-            const auto sentFile = *outgoing_;
+            const bool forwarded = !source_.isOpen();
+            auto sent = std::move(*outgoing_);
+            const auto name = sent.file.name;
+            const auto caption = sent.file.caption;
+            retainFile(id, std::move(sent.file));
             finishSend();
-            emit sent(sentFile.chat, sentFile.name, sentFile.size);
+            emit this->sent(sent.chat, name, caption, sent.size, id, forwarded);
         } else if (outgoing_->waiting == Step::cancel && action == "CANCEL") {
             const auto reason = outgoing_->cancelReason;
             finishSend(reason);
@@ -148,20 +184,29 @@ void AttachmentTransfer::processIncoming(const QList<QByteArray>& fields) {
         return;
     }
     const auto action = fields[1];
-    if (action == "START" && fields.size() == 7) {
+    if (action == "START" && (fields.size() == 7 || fields.size() == 8)) {
         incoming_.removeIf([](QHash<quint64, Incoming>::iterator entry) { return entry->deadline.hasExpired(); });
         bool validSize = false;
         const auto size = fields[5].toLongLong(&validSize);
         const auto name = QByteArray::fromBase64Encoding(fields[6], QByteArray::AbortOnBase64DecodingErrors);
         const auto sender = fields[3].toStdString();
         const auto room = fields[4].toStdString();
-        if (validSize && size >= 0 && size <= static_cast<qint64>(protocol::maxFileBytes) &&
+        QString caption;
+        if (fields.size() == 8) {
+            const auto decoded = QByteArray::fromBase64Encoding(fields[7], QByteArray::AbortOnBase64DecodingErrors);
+            if (!decoded || decoded.decoded.size() > static_cast<qsizetype>(protocol::maxFileCaptionBytes)) {
+                return;
+            }
+            caption = QString::fromUtf8(decoded.decoded).simplified();
+        }
+        const auto limit = connection_.supportsExtendedFiles() ? protocol::maxExtendedFileBytes : protocol::maxFileBytes;
+        if (validSize && size >= 0 && size <= static_cast<qint64>(limit) &&
             name && !name.decoded.isEmpty() && name.decoded.size() <= static_cast<qsizetype>(protocol::maxFileNameBytes) &&
             protocol::isValidName(sender) && (room == "-" || protocol::isValidName(room)) &&
             !incoming_.contains(id) && !received_.contains(id) &&
             incoming_.size() < protocol::maxIncomingFiles) {
             Incoming transfer{QString::fromLatin1(fields[3]),
-                room == "-" ? QString{} : QString::fromLatin1(fields[4]), size, {safeFileName(name.decoded), {}},
+                room == "-" ? QString{} : QString::fromLatin1(fields[4]), size, {safeFileName(name.decoded), {}, caption},
                 QDeadlineTimer(receiveTimeout)};
             incoming_.insert(id, std::move(transfer));
         }
@@ -185,14 +230,18 @@ void AttachmentTransfer::processIncoming(const QList<QByteArray>& fields) {
         auto transfer = std::move(*found);
         incoming_.erase(found);
         const auto name = transfer.file.name;
+        const auto caption = transfer.file.caption;
         retainFile(id, std::move(transfer.file));
-        emit received(transfer.sender, transfer.room, name, transfer.size, id);
+        emit received(transfer.sender, transfer.room, name, caption, transfer.size, id);
         return;
     }
     incoming_.erase(found);
 }
 
 void AttachmentTransfer::retainFile(quint64 id, File file) {
+    if (received_.contains(id)) {
+        return;
+    }
     while (receivedOrder_.size() >= receivedFileLimit || receivedBytes_ + file.contents.size() > receivedByteLimit) {
         receivedBytes_ -= received_.take(receivedOrder_.dequeue()).contents.size();
     }
@@ -201,7 +250,7 @@ void AttachmentTransfer::retainFile(quint64 id, File file) {
     received_.insert(id, std::move(file));
 }
 
-std::optional<AttachmentTransfer::File> AttachmentTransfer::receivedFile(quint64 id) const {
+std::optional<AttachmentTransfer::File> AttachmentTransfer::cachedFile(quint64 id) const {
     const auto found = received_.constFind(id);
     if (found == received_.cend()) {
         return {};
@@ -247,6 +296,9 @@ void AttachmentTransfer::reset() {
 }
 
 QString AttachmentTransfer::serverError(const QByteArray& response) const {
+    if (response == "FILE_RECIPIENT_LIMIT") {
+        return tr("A recipient uses a client that accepts up to 5 MiB and cannot receive captions.");
+    }
     if (response == "FILE_UNSUPPORTED") {
         return tr("The recipient's client does not support attachments.");
     }
