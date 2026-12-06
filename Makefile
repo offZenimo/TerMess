@@ -8,8 +8,8 @@ all: build/termess-server build/termess-client
 build/termess-server: src/server.cpp src/protocol.hpp | build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
 
-build/termess-client: src/client.cpp src/protocol.hpp | build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
+build/termess-client: src/client.cpp src/bluetooth.cpp src/protocol.hpp | build
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $(filter %.cpp,$^) $(LDLIBS)
 
 build:
 	mkdir -p $@
