@@ -19,6 +19,7 @@ public:
     bool send(const QByteArray& command);
     Mode mode() const { return mode_; }
     bool supportsFiles() const { return supportsFiles_; }
+    bool supportsChatActions() const { return supportsChatActions_; }
 
 signals:
     void signedIn();
@@ -29,9 +30,11 @@ signals:
 
 private:
     enum class Phase { idle, signingIn, active };
+    enum class Capability { none, files, chatActions };
 
     void receiveLines();
     void setMode(Mode mode);
+    bool handleCapability(const QByteArray& line);
     void stop(const QString& reason);
 
     QTcpSocket socket_;
@@ -39,6 +42,7 @@ private:
     QByteArray login_;
     Phase phase_ = Phase::idle;
     Mode mode_ = Mode::offline;
-    bool awaitingCapabilities_ = false;
+    Capability awaitingCapability_ = Capability::none;
     bool supportsFiles_ = false;
+    bool supportsChatActions_ = false;
 };

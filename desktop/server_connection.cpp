@@ -99,18 +99,14 @@ void ServerConnection::receiveLines() {
         }
 
         if (phase_ == Phase::active) {
-            if (awaitingCapabilities_ && (line == "OK CAPS FILES" || line == "ERR UNKNOWN_COMMAND")) {
-                awaitingCapabilities_ = false;
-                supportsFiles_ = line == "OK CAPS FILES";
-                emit fileSupportChanged();
-            } else {
+            if (!handleCapability(line)) {
                 emit response(line);
             }
         } else if (line == "OK NAME") {
             phase_ = Phase::active;
             timeout_.stop();
-            awaitingCapabilities_ = true;
-            if (!send("CAPS FILES")) {
+            awaitingCapability_ = Capability::files;
+            if (!send("CAPS FILES") || !send("CAPS CHAT_ACTIONS")) {
                 return;
             }
             setMode(tcpMode(socket_.localAddress(), socket_.peerAddress()));
@@ -128,6 +124,22 @@ void ServerConnection::receiveLines() {
     }
 }
 
+bool ServerConnection::handleCapability(const QByteArray& line) {
+    const bool unsupported = line == "ERR UNKNOWN_COMMAND";
+    if (awaitingCapability_ == Capability::files && (unsupported || line == "OK CAPS FILES")) {
+        supportsFiles_ = !unsupported;
+        awaitingCapability_ = Capability::chatActions;
+        emit fileSupportChanged();
+        return true;
+    }
+    if (awaitingCapability_ == Capability::chatActions && (unsupported || line == "OK CAPS CHAT_ACTIONS")) {
+        supportsChatActions_ = !unsupported;
+        awaitingCapability_ = Capability::none;
+        return true;
+    }
+    return false;
+}
+
 void ServerConnection::setMode(Mode mode) {
     if (mode_ != mode) {
         mode_ = mode;
@@ -142,8 +154,9 @@ void ServerConnection::stop(const QString& reason) {
     phase_ = Phase::idle;
     timeout_.stop();
     login_.clear();
-    awaitingCapabilities_ = false;
+    awaitingCapability_ = Capability::none;
     supportsFiles_ = false;
+    supportsChatActions_ = false;
     socket_.abort();
     setMode(Mode::offline);
     emit closed(reason);

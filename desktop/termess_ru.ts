@@ -291,6 +291,82 @@
         <source>This server does not support attachments.</source>
         <translation>Сервер не поддерживает вложения.</translation>
     </message>
+    <message>
+        <source>Find</source>
+        <translation>Найти</translation>
+    </message>
+    <message>
+        <source>Pinned</source>
+        <translation>Закреплено</translation>
+    </message>
+    <message>
+        <source>Find in chat</source>
+        <translation>Поиск в чате</translation>
+    </message>
+    <message>
+        <source>Search messages in this chat</source>
+        <translation>Поиск по сообщениям этого чата</translation>
+    </message>
+    <message>
+        <source>Previous match</source>
+        <translation>Предыдущее совпадение</translation>
+    </message>
+    <message>
+        <source>Next match</source>
+        <translation>Следующее совпадение</translation>
+    </message>
+    <message>
+        <source>Close search</source>
+        <translation>Закрыть поиск</translation>
+    </message>
+    <message>
+        <source>No matches</source>
+        <translation>Совпадений нет</translation>
+    </message>
+    <message>
+        <source>Unpin message</source>
+        <translation>Открепить сообщение</translation>
+    </message>
+    <message>
+        <source>Pin message</source>
+        <translation>Закрепить сообщение</translation>
+    </message>
+    <message>
+        <source>React</source>
+        <translation>Реакция</translation>
+    </message>
+    <message>
+        <source>👍 Like</source>
+        <translation>👍 Нравится</translation>
+    </message>
+    <message>
+        <source>❤️ Heart</source>
+        <translation>❤️ Сердце</translation>
+    </message>
+    <message>
+        <source>😄 Laugh</source>
+        <translation>😄 Смех</translation>
+    </message>
+    <message>
+        <source>Remove my reaction</source>
+        <translation>Убрать мою реакцию</translation>
+    </message>
+    <message>
+        <source>Forward message…</source>
+        <translation>Переслать сообщение…</translation>
+    </message>
+    <message>
+        <source>Forward message</source>
+        <translation>Переслать сообщение</translation>
+    </message>
+    <message>
+        <source>This message is no longer available.</source>
+        <translation>Сообщение больше недоступно.</translation>
+    </message>
+    <message>
+        <source> · Forwarded from %1</source>
+        <translation> · Переслано от %1</translation>
+    </message>
 </context>
     <context>
         <name>ServerConnection</name>
