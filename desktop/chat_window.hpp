@@ -3,6 +3,7 @@
 #include "attachment_transfer.hpp"
 #include "server_connection.hpp"
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QList>
 #include <QMainWindow>
@@ -10,6 +11,7 @@
 #include <QTextFormat>
 
 class QAction;
+class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -44,6 +46,7 @@ private:
         QByteArray senderReaction{};
         QByteArray recipientReaction{};
         QString forwardedFrom{};
+        bool forwardedAnonymously = false;
     };
 
     struct Conversation {
@@ -54,6 +57,11 @@ private:
         QString draft;
         bool historyLoaded = false;
         unsigned unread = 0;
+    };
+
+    struct SearchMatch {
+        int position;
+        int length;
     };
 
     static constexpr int messageIdProperty = QTextFormat::UserProperty + 1;
@@ -69,8 +77,11 @@ private:
     QWidget* buildLogin();
     QWidget* buildChats();
     QWidget* buildSearchBar();
+    QWidget* buildPinnedBar();
     void buildMenus();
     void setupTray();
+    void syncTray();
+    void notifyIncoming(const Conversation& chat);
     void updateNetworkMode(ServerConnection::Mode mode);
     void setSidebarVisible(bool visible);
     void updateLayout();
@@ -83,12 +94,17 @@ private:
     void sendMessage();
     void openSearch();
     void closeSearch();
-    void findInChat(bool backwards, bool restart = false);
+    void findInChat(bool backwards);
+    void rebuildSearch(bool selectFirst);
+    void selectSearchMatch(int row, bool reveal);
     void showMessageMenu(const QPoint& position);
     void showPinnedMessages();
+    void updatePinnedPreview(const Conversation* chat);
     void jumpToMessage(qint64 id);
     void sendMessageAction(qint64 id, Command command, const QByteArray& reaction = {});
     void forwardText(qint64 id);
+    void chooseReaction(qint64 id);
+    void openMessageLink(const QUrl& link);
     void applyMessageDetails(const QByteArray& fields);
     void chooseAttachment();
     void saveAttachment(const QUrl& link);
@@ -117,12 +133,18 @@ private:
     QTimer requestTimer_;
     QHash<QString, Conversation> chats_;
     QList<Message> history_;
+    QList<int> bodyOffsets_;
+    QList<SearchMatch> searchMatches_;
+    int activeSearchMatch_ = -1;
+    qint64 pinnedPreviewId_ = 0;
     QString activeChat_;
     QString self_;
     Request pending_;
     bool account_ = false;
     bool signedIn_ = false;
     bool compact_ = false;
+    bool hiddenInTray_ = false;
+    QElapsedTimer lastNotification_;
 
     QStackedWidget* pages_;
     QLineEdit* host_;
@@ -139,12 +161,17 @@ private:
     QAction* disconnectAction_;
     QAction* findAction_;
     QAction* minimizeAction_ = nullptr;
+    QAction* notificationsAction_;
     QSystemTrayIcon* tray_ = nullptr;
     QLabel* chatTitle_;
     QPushButton* findButton_;
+    QWidget* pinnedBar_;
+    QPushButton* pinnedPreview_;
     QPushButton* pinnedMessages_;
     QWidget* searchBar_;
     QLineEdit* searchInput_;
+    QCheckBox* searchByMessage_;
+    QListWidget* searchResults_;
     QLabel* searchStatus_;
     QLabel* feedback_;
     QTextBrowser* transcript_;

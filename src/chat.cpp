@@ -59,9 +59,11 @@ void queueDetails(Client& client, const Message& message, bool includeEmpty = fa
         return;
     }
     const auto wireValue = [](const std::string& value) { return value.empty() ? "-" : value; };
+    const auto source = message.forwardedFrom == protocol::anonymousForward && !client.chatActions2
+        ? "-" : wireValue(message.forwardedFrom);
     client.queue("DETAIL " + std::to_string(message.id) + " " + (message.pinned ? "1" : "0") + " " +
         wireValue(message.senderReaction) + " " + wireValue(message.recipientReaction) + " " +
-        wireValue(message.forwardedFrom));
+        source);
 }
 
 bool startsWith(std::string_view name, std::string_view prefix) {
@@ -219,10 +221,15 @@ void Chat::storeMessage(const Message& message) {
 }
 
 void Chat::forwardMessage(Client& client, std::string_view args) {
-    const auto [recipient, idText] = split(args);
+    const auto [recipient, tail] = split(args);
+    const auto [idText, mode] = split(tail);
     std::int64_t id = 0;
     if (!protocol::isValidName(recipient) || !parseId(idText, id)) {
         client.queue("ERR INVALID_MESSAGE_ID");
+        return;
+    }
+    if (!mode.empty() && mode != "anonymous") {
+        client.queue("ERR INVALID_FORWARD_MODE");
         return;
     }
     const auto message = findMessage(client, id);
@@ -231,8 +238,9 @@ void Chat::forwardMessage(Client& client, std::string_view args) {
         client.queue("ERR MESSAGE_NOT_FOUND");
         return;
     }
+    const std::string_view source = message.forwardedFrom.empty() ? message.sender : message.forwardedFrom;
     sendPrivate(client, "SEND2", std::string(recipient) + " " + message.body,
-        message.forwardedFrom.empty() ? message.sender : message.forwardedFrom);
+        mode == "anonymous" ? protocol::anonymousForward : source);
 }
 
 void Chat::updateMessageDetails(Client& client, std::string_view command, std::string_view args) {
@@ -250,7 +258,7 @@ void Chat::updateMessageDetails(Client& client, std::string_view command, std::s
     }
 
     if (command == "REACT") {
-        if (reaction != "-" && reaction != "like" && reaction != "heart" && reaction != "laugh") {
+        if (reaction != "-" && protocol::reactionEmoji(reaction).empty()) {
             client.queue("ERR INVALID_REACTION");
             return;
         }
@@ -471,6 +479,10 @@ void Chat::handle(Client& client, std::string_view line) {
         } else if (line == "CAPS CHAT_ACTIONS") {
             client.chatActions = true;
             client.queue("OK CAPS CHAT_ACTIONS");
+        } else if (line == "CAPS CHAT_ACTIONS2") {
+            client.chatActions = true;
+            client.chatActions2 = true;
+            client.queue("OK CAPS CHAT_ACTIONS2");
         } else if (command == "FORWARD") {
             forwardMessage(client, args);
         } else if (command == "PIN" || command == "UNPIN" || command == "REACT") {

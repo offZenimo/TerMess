@@ -304,6 +304,10 @@
         <translation>Поиск в чате</translation>
     </message>
     <message>
+        <source>Search</source>
+        <translation>Поиск</translation>
+    </message>
+    <message>
         <source>Search messages in this chat</source>
         <translation>Поиск по сообщениям этого чата</translation>
     </message>
@@ -364,8 +368,52 @@
         <translation>Сообщение больше недоступно.</translation>
     </message>
     <message>
-        <source> · Forwarded from %1</source>
-        <translation> · Переслано от %1</translation>
+        <source> · Forwarded from </source>
+        <translation> · Переслано от </translation>
+    </message>
+    <message>
+        <source>By message</source>
+        <translation>По сообщениям</translation>
+    </message>
+    <message>
+        <source>Show each matching message once</source>
+        <translation>Показывать каждое найденное сообщение один раз</translation>
+    </message>
+    <message>
+        <source>Matching messages</source>
+        <translation>Найденные сообщения</translation>
+    </message>
+    <message>
+        <source>Go to pinned message</source>
+        <translation>Перейти к закреплённому сообщению</translation>
+    </message>
+    <message>
+        <source>All pinned</source>
+        <translation>Все закреплённые</translation>
+    </message>
+    <message>
+        <source>More emoji…</source>
+        <translation>Другие эмодзи…</translation>
+    </message>
+    <message>
+        <source>Choose an emoji</source>
+        <translation>Выберите эмодзи</translation>
+    </message>
+    <message>
+        <source>Show original author</source>
+        <translation>Показать исходного автора</translation>
+    </message>
+    <message>
+        <source> · Forwarded message</source>
+        <translation> · Пересланное сообщение</translation>
+    </message>
+    <message>
+        <source>Desktop notifications</source>
+        <translation>Уведомления ОС</translation>
+    </message>
+    <message>
+        <source>New message in %1</source>
+        <translation>Новое сообщение в чате %1</translation>
     </message>
 </context>
     <context>

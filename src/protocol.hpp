@@ -18,6 +18,31 @@ inline constexpr unsigned maxIncomingFiles = 2;
 inline constexpr int historyPageSize = 20;
 inline constexpr int pinnedHistorySize = 20;
 
+inline constexpr std::string_view anonymousForward = "~";
+
+struct Reaction {
+    std::string_view code;
+    std::string_view emoji;
+};
+
+inline constexpr Reaction reactions[] = {
+    {"like", u8"\U0001F44D"}, {"heart", u8"\u2764\uFE0F"}, {"laugh", u8"\U0001F604"}, {"fire", u8"\U0001F525"},
+    {"celebrate", u8"\U0001F389"}, {"clap", u8"\U0001F44F"}, {"think", u8"\U0001F914"}, {"eyes", u8"\U0001F440"},
+    {"surprise", u8"\U0001F62E"}, {"sad", u8"\U0001F622"}, {"angry", u8"\U0001F620"}, {"dislike", u8"\U0001F44E"},
+    {"check", u8"\u2705"}, {"hug", u8"\U0001F917"}, {"star", u8"\u2B50"}, {"rocket", u8"\U0001F680"},
+    {"party", u8"\U0001F973"}, {"smile", u8"\U0001F60A"}, {"pray", u8"\U0001F64F"}, {"sparkle", u8"\u2728"},
+    {"handshake", u8"\U0001F91D"}, {"coffee", u8"\u2615"}, {"idea", u8"\U0001F4A1"}, {"strong", u8"\U0001F4AA"},
+};
+
+inline std::string_view reactionEmoji(std::string_view code) {
+    for (const auto& reaction : reactions) {
+        if (reaction.code == code) {
+            return reaction.emoji;
+        }
+    }
+    return {};
+}
+
 inline int parsePort(std::string_view text) {
     int port = 0;
     options::parseInteger(text, port, 1, 65535);

@@ -134,7 +134,7 @@ void ServerConnection::receiveLines() {
             phase_ = Phase::active;
             timeout_.stop();
             awaitingCapability_ = Capability::files;
-            if (!send("CAPS FILES") || !send("CAPS CHAT_ACTIONS")) {
+            if (!send("CAPS FILES") || !send("CAPS CHAT_ACTIONS") || !send("CAPS CHAT_ACTIONS2")) {
                 return;
             }
             setMode(tcpMode(socket_.localAddress(), socket_.peerAddress()));
@@ -162,6 +162,11 @@ bool ServerConnection::handleCapability(const QByteArray& line) {
     }
     if (awaitingCapability_ == Capability::chatActions && (unsupported || line == "OK CAPS CHAT_ACTIONS")) {
         supportsChatActions_ = !unsupported;
+        awaitingCapability_ = Capability::extendedActions;
+        return true;
+    }
+    if (awaitingCapability_ == Capability::extendedActions && (unsupported || line == "OK CAPS CHAT_ACTIONS2")) {
+        supportsExtendedChatActions_ = !unsupported;
         awaitingCapability_ = Capability::none;
         return true;
     }
@@ -185,6 +190,7 @@ void ServerConnection::stop(const QString& reason) {
     awaitingCapability_ = Capability::none;
     supportsFiles_ = false;
     supportsChatActions_ = false;
+    supportsExtendedChatActions_ = false;
     socket_.abort();
     setMode(Mode::offline);
     emit closed(reason);
