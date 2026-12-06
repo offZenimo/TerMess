@@ -1,6 +1,7 @@
 #pragma once
 
 #include "storage.hpp"
+#include "tls.hpp"
 
 #include <chrono>
 #include <deque>
@@ -22,6 +23,13 @@ struct Client {
     explicit Client(int socket) : fd(socket) {}
 
     int fd;
+    tls::Session ssl;
+    bool handshaking = false;
+    short handshakeEvent = 0;
+    short readEvent = 0;
+    short writeEvent = 0;
+    std::size_t retryWriteSize = 0;
+    std::chrono::steady_clock::time_point handshakeDeadline;
     std::string name;
     std::string input;
     std::string output;

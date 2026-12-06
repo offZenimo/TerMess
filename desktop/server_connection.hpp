@@ -1,6 +1,6 @@
 #pragma once
 
-#include <QTcpSocket>
+#include <QSslSocket>
 #include <QTimer>
 
 class ServerConnection final : public QObject {
@@ -37,7 +37,9 @@ private:
     bool handleCapability(const QByteArray& line);
     void stop(const QString& reason);
 
-    QTcpSocket socket_;
+    QSslSocket socket_;
+    bool requireTls_ = false;
+    void sendLogin();
     QTimer timeout_;
     QByteArray login_;
     Phase phase_ = Phase::idle;

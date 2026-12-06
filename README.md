@@ -31,7 +31,7 @@ ctest --test-dir build-desktop -C Release --output-on-failure
 
 ## Сборка и быстрый запуск
 
-Нужны компилятор C++17, GNU Make и SQLite 3.31 или новее с заголовками для разработки. На Debian и Ubuntu установите `libsqlite3-dev`. На macOS установите инструменты командной строки Xcode с SDK.
+Нужны компилятор C++17, GNU Make, OpenSSL 3 и SQLite 3.31 или новее с заголовками для разработки. На Debian и Ubuntu установите `libsqlite3-dev libssl-dev`. На macOS установите инструменты командной строки Xcode и `brew install openssl@3`.
 
 ```bash
 make -j2
@@ -52,9 +52,36 @@ make -j2
 
 ## Подключение через LAN или Wi-Fi
 
-Подключите устройства к одной сети. Пусть у устройства с сервером IPv4-адрес `192.168.1.20`. На нём запустите `./build/termess-server 5555 192.168.1.20 32`. На втором устройстве запустите `./build/termess-client bob 5555 192.168.1.20`. Точка доступа должна допускать связь между клиентами, а файрвол — входящий TCP на выбранном порту.
+Вне `127.0.0.1` консольный и Qt-клиенты используют TLS 1.2 или новее. Сертификат сервера должен содержать его IPv4 в поле Subject Alternative Name (IP). Если сертификат подписан доверенным системным центром, достаточно ввести адрес и порт. Для своего центра сертификации задайте `TERMESS_TLS_CA` — путь к доверенному PEM-файлу.
 
-Синтаксис сервера — `termess-server [port [bind-ipv4 [max-clients [database]]]]`. По умолчанию это `5555`, `127.0.0.1` и до 64 соединений, допустимый лимит — от 1 до 1024. Параметры клиента — `termess-client nickname [port [server-ipv4]]`. Гостевой LAN-режим передаёт сообщения открытым текстом. Используйте доверенную сеть.
+Для теста на двух компьютерах замените `192.168.1.20` на адрес сервера в каждой команде. На сервере создайте тестовый сертификат в закрытом каталоге:
+
+```bash
+mkdir -p termess-data
+umask 077
+openssl req -x509 -newkey rsa:3072 -nodes -days 30 -subj "/CN=TerMess" \
+  -addext "subjectAltName=IP:192.168.1.20" \
+  -keyout termess-data/server.key -out termess-data/server.pem
+TERMESS_TLS_CERT=termess-data/server.pem TERMESS_TLS_KEY=termess-data/server.key \
+  ./build/termess-server 5555 192.168.1.20 32
+```
+
+Передайте клиенту только публичный `server.pem` по доверенному каналу. Разрешите входящий TCP на выбранном порту. На Linux или macOS запустите клиент:
+
+```bash
+TERMESS_TLS_CA=./server.pem ./build/termess-client bob 5555 192.168.1.20
+```
+
+Для Qt-клиента на Windows запустите из PowerShell:
+
+```powershell
+$env:TERMESS_TLS_CA = (Resolve-Path .\server.pem).Path
+.\build-desktop\Release\termess-desktop.exe
+```
+
+Введите тот же IP и порт в окне входа. Для TLS в Qt нужен рабочий TLS-бэкенд. При недоверенном сертификате или несовпадении адреса вход прерывается до отправки ника и ключа.
+
+Параметры сервера — `termess-server [port [bind-ipv4 [max-clients [database]]]]`. По умолчанию это порт 5555, адрес 127.0.0.1 и до 64 соединений, допустимый лимит — от 1 до 1024. На `127.0.0.1` сохраняется локальный TCP-режим. Для локального TLS задайте обе переменные сертификата на сервере и `TERMESS_TLS_CA` на клиенте, включив `IP:127.0.0.1` в сертификат. TLS-сервер принимает только зашифрованные подключения.
 
 ## Аккаунты и история
 

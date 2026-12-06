@@ -94,8 +94,9 @@ public:
         }
         while (!finished) {
             pollfd watched[] = {{connection.descriptor(), POLLIN, 0}, {registered && !quitting ? STDIN_FILENO : -1, POLLIN, 0}};
-            const int ready = poll(watched, 2, registered && !quitting ? -1 : 3000);
-            if (ready == 0) {
+            const bool pending = connection.pending();
+            const int ready = poll(watched, 2, pending ? 0 : (registered && !quitting ? -1 : 3000));
+            if (ready == 0 && !pending) {
                 std::cerr << "Server did not respond.\n";
                 return Result::disconnected;
             }
@@ -109,7 +110,7 @@ public:
             if (watched[0].revents & (POLLERR | POLLNVAL)) {
                 return Result::disconnected;
             }
-            if ((watched[0].revents & (POLLIN | POLLHUP)) && !readServer()) {
+            if ((pending || (watched[0].revents & (POLLIN | POLLHUP))) && !readServer()) {
                 return rejected ? Result::failed : Result::disconnected;
             }
             if (!finished && (watched[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) && !readInput()) {
