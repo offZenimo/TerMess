@@ -18,6 +18,7 @@ add_library(termess-desktop-ui STATIC
     desktop/attachment_transfer.cpp
     desktop/attachment_transfer.hpp
     desktop/chat_window.cpp
+    desktop/chat_window_actions.cpp
     desktop/chat_window.hpp
     desktop/server_connection.cpp
     desktop/server_connection.hpp

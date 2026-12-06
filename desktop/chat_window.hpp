@@ -7,6 +7,7 @@
 #include <QList>
 #include <QMainWindow>
 #include <QString>
+#include <QTextFormat>
 
 class QAction;
 class QLabel;
@@ -39,6 +40,10 @@ private:
         bool deleted = false;
         qint64 replyTo = 0;
         quint64 attachmentId = 0;
+        bool pinned = false;
+        QByteArray senderReaction{};
+        QByteArray recipientReaction{};
+        QString forwardedFrom{};
     };
 
     struct Conversation {
@@ -51,7 +56,9 @@ private:
         unsigned unread = 0;
     };
 
-    enum class Command { none, send, join, leave, history, read };
+    static constexpr int messageIdProperty = QTextFormat::UserProperty + 1;
+
+    enum class Command { none, send, join, leave, history, read, pin, unpin, react, forward };
     struct Request {
         Command command = Command::none;
         QString chat;
@@ -61,6 +68,7 @@ private:
 
     QWidget* buildLogin();
     QWidget* buildChats();
+    QWidget* buildSearchBar();
     void buildMenus();
     void setupTray();
     void updateNetworkMode(ServerConnection::Mode mode);
@@ -73,6 +81,15 @@ private:
     void leaveRoom();
     void chooseChat();
     void sendMessage();
+    void openSearch();
+    void closeSearch();
+    void findInChat(bool backwards, bool restart = false);
+    void showMessageMenu(const QPoint& position);
+    void showPinnedMessages();
+    void jumpToMessage(qint64 id);
+    void sendMessageAction(qint64 id, Command command, const QByteArray& reaction = {});
+    void forwardText(qint64 id);
+    void applyMessageDetails(const QByteArray& fields);
     void chooseAttachment();
     void saveAttachment(const QUrl& link);
     void showAttachment(const QString& chat, const QString& sender, const QString& name,
@@ -120,9 +137,15 @@ private:
     QListWidget* sidebar_;
     QPushButton* toggleChats_;
     QAction* disconnectAction_;
+    QAction* findAction_;
     QAction* minimizeAction_ = nullptr;
     QSystemTrayIcon* tray_ = nullptr;
     QLabel* chatTitle_;
+    QPushButton* findButton_;
+    QPushButton* pinnedMessages_;
+    QWidget* searchBar_;
+    QLineEdit* searchInput_;
+    QLabel* searchStatus_;
     QLabel* feedback_;
     QTextBrowser* transcript_;
     QWidget* composerBar_;

@@ -1,4 +1,5 @@
 #include "storage.hpp"
+#include "protocol.hpp"
 
 #include <sqlite3.h>
 #include <fcntl.h>
@@ -6,7 +7,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <algorithm>
 #include <cerrno>
 
 namespace {
@@ -72,7 +72,8 @@ void execute(sqlite3* db, const char* sql) {
 
 Message extractMessage(const Statement& row) {
     return {row.integer(0), row.string(1), row.string(2), row.string(3), row.integer(4),
-            static_cast<int>(row.integer(5)), row.integer(6) != 0};
+            static_cast<int>(row.integer(5)), row.integer(6) != 0, row.integer(7) != 0,
+            row.string(8), row.string(9), row.string(10)};
 }
 
 }  // namespace
@@ -108,11 +109,15 @@ Storage::Storage(const char* path) {
         }
         sqlite3_busy_timeout(db, 100);
         execute(db, "PRAGMA foreign_keys=ON");
-        Statement version(db, "PRAGMA user_version");
-        if (!version.next() || version.integer(0) > 1) {
-            throw StorageError("Unsupported database schema");
+        std::int64_t schema = 0;
+        {
+            Statement version(db, "PRAGMA user_version");
+            if (!version.next() || version.integer(0) < 0 || version.integer(0) > 2) {
+                throw StorageError("Unsupported database schema");
+            }
+            schema = version.integer(0);
         }
-        if (version.integer(0) == 0) {
+        if (schema == 0) {
             execute(db, R"SQL(
 BEGIN;
 CREATE TABLE IF NOT EXISTS accounts (
@@ -129,10 +134,26 @@ CREATE TABLE IF NOT EXISTS messages (
     body TEXT NOT NULL,
     reply_to INTEGER NOT NULL DEFAULT 0,
     status INTEGER NOT NULL DEFAULT 0 CHECK(status BETWEEN 0 AND 2),
-    deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0, 1))
+    deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0, 1)),
+    pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1)),
+    sender_reaction TEXT NOT NULL DEFAULT '',
+    recipient_reaction TEXT NOT NULL DEFAULT '',
+    forwarded_from TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS messages_conversation ON messages(sender, recipient, id);
-PRAGMA user_version=1;
+CREATE INDEX messages_pinned ON messages(sender, recipient, id) WHERE pinned=1;
+PRAGMA user_version=2;
+COMMIT;
+)SQL");
+        } else if (schema == 1) {
+            execute(db, R"SQL(
+BEGIN;
+ALTER TABLE messages ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1));
+ALTER TABLE messages ADD COLUMN sender_reaction TEXT NOT NULL DEFAULT '';
+ALTER TABLE messages ADD COLUMN recipient_reaction TEXT NOT NULL DEFAULT '';
+ALTER TABLE messages ADD COLUMN forwarded_from TEXT NOT NULL DEFAULT '';
+CREATE INDEX messages_pinned ON messages(sender, recipient, id) WHERE pinned=1;
+PRAGMA user_version=2;
 COMMIT;
 )SQL");
         }
@@ -200,42 +221,62 @@ ORDER BY username LIMIT 20
 }
 
 void Storage::insert(Message& message) {
-    Statement query(db, "INSERT INTO messages(sender, recipient, body, reply_to) VALUES(?, ?, ?, ?)");
+    Statement query(db, "INSERT INTO messages(sender, recipient, body, reply_to, forwarded_from) VALUES(?, ?, ?, ?, ?)");
     query.bind(1, message.sender);
     query.bind(2, message.recipient);
     query.bind(3, message.body);
     query.bind(4, message.replyTo);
+    query.bind(5, message.forwardedFrom);
     query.next();
     message.id = sqlite3_last_insert_rowid(db);
 }
 
 Message Storage::findMessage(std::int64_t id) const {
-    Statement query(db, "SELECT id, sender, recipient, body, reply_to, status, deleted FROM messages WHERE id=?");
+    Statement query(db, R"SQL(
+SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from
+FROM messages WHERE id=?
+)SQL");
     query.bind(1, id);
     return query.next() ? extractMessage(query) : Message{};
 }
 
 void Storage::update(const Message& message) {
-    Statement query(db, "UPDATE messages SET body=?, status=?, deleted=? WHERE id=?");
+    Statement query(db, R"SQL(
+UPDATE messages SET body=?, status=?, deleted=?, pinned=?, sender_reaction=?, recipient_reaction=? WHERE id=?
+)SQL");
     query.bind(1, message.body);
     query.bind(2, message.status);
     query.bind(3, static_cast<int>(message.deleted));
-    query.bind(4, message.id);
+    query.bind(4, static_cast<int>(message.pinned));
+    query.bind(5, message.senderReaction);
+    query.bind(6, message.recipientReaction);
+    query.bind(7, message.id);
     query.next();
 }
 
-std::vector<Message> Storage::history(std::string_view user, std::string_view peer) const {
+std::vector<Message> Storage::history(std::string_view user, std::string_view peer, bool includePins) const {
     Statement query(db, R"SQL(
-SELECT id, sender, recipient, body, reply_to, status, deleted FROM messages
-WHERE (sender=?1 AND recipient=?2) OR (sender=?2 AND recipient=?1)
-ORDER BY id DESC LIMIT 20
+WITH recent AS (
+    SELECT id FROM messages
+    WHERE (sender=?1 AND recipient=?2) OR (sender=?2 AND recipient=?1)
+    ORDER BY id DESC LIMIT ?3
+), pinned_messages AS (
+    SELECT id FROM messages
+    WHERE pinned=1 AND ((sender=?1 AND recipient=?2) OR (sender=?2 AND recipient=?1))
+    ORDER BY id DESC LIMIT ?4
+)
+SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from
+FROM messages
+WHERE id IN (SELECT id FROM recent UNION SELECT id FROM pinned_messages)
+ORDER BY id
 )SQL");
     query.bind(1, user);
     query.bind(2, peer);
+    query.bind(3, protocol::historyPageSize);
+    query.bind(4, includePins ? protocol::pinnedHistorySize : 0);
     std::vector<Message> result;
     while (query.next()) {
         result.push_back(extractMessage(query));
     }
-    std::reverse(result.begin(), result.end());
     return result;
 }

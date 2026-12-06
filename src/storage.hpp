@@ -16,6 +16,10 @@ struct Message {
     std::int64_t replyTo = 0;
     int status = 0;
     bool deleted = false;
+    bool pinned = false;
+    std::string senderReaction{};
+    std::string recipientReaction{};
+    std::string forwardedFrom{};
 };
 
 struct Profile {
@@ -44,7 +48,7 @@ public:
     void insert(Message& message);
     Message findMessage(std::int64_t id) const;
     void update(const Message& message);
-    std::vector<Message> history(std::string_view user, std::string_view peer) const;
+    std::vector<Message> history(std::string_view user, std::string_view peer, bool includePins) const;
 
 private:
     sqlite3* db = nullptr;
