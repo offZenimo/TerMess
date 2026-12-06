@@ -49,13 +49,14 @@ target_link_libraries(termess-desktop-ui PUBLIC Qt6::Widgets Qt6::Network)
 qt_add_resources(termess-desktop-ui "termess_reactions"
     PREFIX "/fonts"
     BASE "desktop/fonts"
-    FILES "desktop/fonts/TerMessReactions.ttf"
+    FILES "desktop/fonts/TerMessReactions.ttf" "desktop/fonts/OFL.txt"
 )
 
 qt_add_executable(termess-desktop desktop/main.cpp)
 set_target_properties(termess-desktop PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)
 target_link_libraries(termess-desktop PRIVATE termess-desktop-ui)
 string(TIMESTAMP TERMESS_BUILD_VERSION "0.%d.%m.%H" UTC)
+string(REGEX REPLACE "\\.0([0-9])" ".\\1" TERMESS_BUILD_VERSION "${TERMESS_BUILD_VERSION}")
 target_compile_definitions(termess-desktop PRIVATE TERMESS_BUILD_VERSION="${TERMESS_BUILD_VERSION}")
 
 qt_add_translations(termess-desktop

@@ -9,6 +9,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -503,6 +504,10 @@ void ChatWindow::buildMenus() {
         }
         dialog.setInformativeText(tr("Authors") + QStringLiteral("<br>") + links.join(QStringLiteral("<br>")));
         dialog.setTextInteractionFlags(Qt::TextBrowserInteraction);
+        QFile license(QStringLiteral(":/fonts/OFL.txt"));
+        if (license.open(QIODevice::ReadOnly)) {
+            dialog.setDetailedText(QString::fromUtf8(license.readAll()));
+        }
         dialog.exec();
     });
     about->setMenuRole(QAction::AboutRole);
