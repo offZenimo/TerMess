@@ -22,6 +22,7 @@
 #include <QSignalBlocker>
 #include <QTextBlock>
 #include <QTextBrowser>
+#include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -249,6 +250,17 @@ void ChatWindow::showMessageMenu(const QPoint& position) {
         }
     }
     if (signedIn_ && id != 0 && !message->deleted) {
+        auto* importance = menu->addMenu(tr("Importance"));
+        const auto priorities = priorityLabels();
+        for (int level = 1; level <= priorities.size(); ++level) {
+            auto* action = importance->addAction(priorities.at(level - 1), this, [this, id, level] {
+                setMessagePriority(id, level);
+            });
+            action->setCheckable(true);
+            action->setChecked(messagePriorities_.value(id) == level);
+        }
+        importance->addAction(tr("Clear importance"), this, [this, id] { setMessagePriority(id, 0); })
+            ->setEnabled(messagePriorities_.contains(id));
         menu->addAction(tr("Reply"), this, [this, id, key = activeChat_] {
             if (key == activeChat_ && findMessage(id)) {
                 chats_[key].replyTo = id;
@@ -307,6 +319,60 @@ void ChatWindow::hideMessage(qint64 id) {
     history_.removeIf([id](const Message& entry) { return entry.id == id; });
     refreshControls();
     renderChat();
+}
+
+QStringList ChatWindow::priorityLabels() const {
+    return {tr("Low"), tr("Medium"), tr("High")};
+}
+
+void ChatWindow::setMessagePriority(qint64 id, int priority) {
+    const auto* message = findMessage(id);
+    if (!message || message->deleted) {
+        return;
+    }
+    if (priority == 0) {
+        messagePriorities_.remove(id);
+    } else {
+        messagePriorities_.insert(id, priority);
+    }
+    if (id > 0 && !importantMessagesSetting_.isEmpty()) {
+        QVariantMap stored;
+        for (auto entry = messagePriorities_.cbegin(); entry != messagePriorities_.cend(); ++entry) {
+            if (entry.key() > 0) {
+                stored.insert(QString::number(entry.key()), entry.value());
+            }
+        }
+        QSettings().setValue(importantMessagesSetting_, stored);
+    }
+    renderImportantMessages();
+}
+
+void ChatWindow::renderImportantMessages() {
+    importantMessages_->clear();
+    const auto chat = chats_.constFind(activeChat_);
+    if (chat == chats_.cend()) {
+        return;
+    }
+    const auto labels = priorityLabels();
+    for (int priority = labels.size(); priority > 0; --priority) {
+        QTreeWidgetItem* group = nullptr;
+        for (auto entry = chat->messages.crbegin(); entry != chat->messages.crend(); ++entry) {
+            if (entry->deleted || messagePriorities_.value(entry->id) != priority) {
+                continue;
+            }
+            if (!group) {
+                group = new QTreeWidgetItem(importantMessages_, QStringList{labels.at(priority - 1)});
+                group->setExpanded(true);
+            }
+            auto* item = new QTreeWidgetItem(group, QStringList{messagePreview(entry->body)});
+            item->setData(0, Qt::UserRole, entry->id);
+            item->setToolTip(0, entry->body);
+        }
+    }
+    if (importantMessages_->topLevelItemCount() == 0) {
+        auto* empty = new QTreeWidgetItem(importantMessages_, QStringList{tr("No important messages in loaded history.")});
+        empty->setFlags(Qt::ItemIsEnabled);
+    }
 }
 
 void ChatWindow::chooseUserToBlock() {

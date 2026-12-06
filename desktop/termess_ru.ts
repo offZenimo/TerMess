@@ -4,6 +4,38 @@
     <context>
         <name>ChatWindow</name>
         <message>
+            <source>Important</source>
+            <translation>Важное</translation>
+        </message>
+        <message>
+            <source>Important messages</source>
+            <translation>Важные сообщения</translation>
+        </message>
+        <message>
+            <source>Importance</source>
+            <translation>Важность</translation>
+        </message>
+        <message>
+            <source>Clear importance</source>
+            <translation>Убрать отметку</translation>
+        </message>
+        <message>
+            <source>Low</source>
+            <translation>Низкая</translation>
+        </message>
+        <message>
+            <source>Medium</source>
+            <translation>Средняя</translation>
+        </message>
+        <message>
+            <source>High</source>
+            <translation>Высокая</translation>
+        </message>
+        <message>
+            <source>No important messages in loaded history.</source>
+            <translation>В загруженной истории нет важных сообщений.</translation>
+        </message>
+        <message>
             <source>Block user…</source>
             <translation>Заблокировать пользователя…</translation>
         </message>

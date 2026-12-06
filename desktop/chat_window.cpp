@@ -35,8 +35,10 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QSystemTrayIcon>
+#include <QTabBar>
 #include <QTextCursor>
 #include <QTextBrowser>
+#include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -253,6 +255,12 @@ QWidget* ChatWindow::buildChats() {
     leaveRoom_ = new QPushButton(tr("Leave room"));
     header->addWidget(leaveRoom_);
     conversationLayout->addLayout(header);
+    conversationTabs_ = new QTabBar;
+    conversationTabs_->setObjectName(QStringLiteral("conversationTabs"));
+    conversationTabs_->addTab(tr("Messages"));
+    conversationTabs_->addTab(tr("Important"));
+    conversationTabs_->hide();
+    conversationLayout->addWidget(conversationTabs_);
     pinnedBar_ = buildPinnedBar();
     conversationLayout->addWidget(pinnedBar_);
     searchBar_ = buildSearchBar();
@@ -268,7 +276,28 @@ QWidget* ChatWindow::buildChats() {
     transcript_->setContextMenuPolicy(Qt::CustomContextMenu);
     transcript_->viewport()->installEventFilter(this);
     connect(transcript_->verticalScrollBar(), &QScrollBar::valueChanged, this, &ChatWindow::scheduleChatRequests);
-    conversationLayout->addWidget(transcript_, 1);
+    conversationBody_ = new QStackedWidget;
+    conversationBody_->addWidget(transcript_);
+    importantMessages_ = new QTreeWidget;
+    importantMessages_->setObjectName(QStringLiteral("importantMessages"));
+    importantMessages_->setAccessibleName(tr("Important messages"));
+    importantMessages_->setHeaderHidden(true);
+    conversationBody_->addWidget(importantMessages_);
+    conversationLayout->addWidget(conversationBody_, 1);
+    connect(conversationTabs_, &QTabBar::currentChanged, this, [this](int index) {
+        conversationBody_->setCurrentIndex(index);
+        if (index == 1) {
+            closeSearch();
+        }
+        renderChat();
+        refreshControls();
+    });
+    connect(importantMessages_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
+        if (const auto id = item->data(0, Qt::UserRole).toLongLong(); id != 0) {
+            conversationTabs_->setCurrentIndex(0);
+            jumpToMessage(id);
+        }
+    });
 
     composerBar_ = new QWidget;
     auto* composeLayout = new QHBoxLayout(composerBar_);
@@ -621,14 +650,25 @@ void ChatWindow::startSession() {
     self_ = nickname_->text();
     account_ = !key.isEmpty();
     hiddenMessages_.clear();
+    messagePriorities_.clear();
     hiddenMessagesSetting_.clear();
+    importantMessagesSetting_.clear();
     if (account_) {
-        hiddenMessagesSetting_ = QStringLiteral("hiddenMessages/%1/%2/%3")
-            .arg(address.toString()).arg(port_->value()).arg(self_);
+        const auto scope = QStringLiteral("%1/%2/%3").arg(address.toString()).arg(port_->value()).arg(self_);
+        hiddenMessagesSetting_ = QStringLiteral("hiddenMessages/") + scope;
+        importantMessagesSetting_ = QStringLiteral("importantMessages/") + scope;
         const auto saved = QSettings().value(hiddenMessagesSetting_).toStringList();
         for (const auto& id : saved) {
             if (const auto value = id.toLongLong(); value > 0) {
                 hiddenMessages_.insert(value);
+            }
+        }
+        const auto priorities = QSettings().value(importantMessagesSetting_).toMap();
+        for (auto item = priorities.cbegin(); item != priorities.cend(); ++item) {
+            const auto id = item.key().toLongLong();
+            const auto level = item.value().toInt();
+            if (id > 0 && level > 0 && level <= 3) {
+                messagePriorities_.insert(id, level);
             }
         }
     }
@@ -650,6 +690,7 @@ void ChatWindow::endSession(const QString& reason) {
     pending_ = {};
     history_.clear();
     activeChat_.clear();
+    importantMessages_->clear();
     closeSearch();
     chats_.clear();
     {
@@ -720,6 +761,11 @@ void ChatWindow::updateEntry(Conversation& chat) {
 void ChatWindow::chooseChat() {
     const auto* entry = sidebar_->currentItem();
     activeChat_ = entry ? entry->data(Qt::UserRole).toString() : QString{};
+    if (conversationTabs_->currentIndex() != 0) {
+        const QSignalBlocker tabs(conversationTabs_);
+        conversationTabs_->setCurrentIndex(0);
+        conversationBody_->setCurrentIndex(0);
+    }
     searchInput_->clear();
     searchStatus_->clear();
     if (activeChat_.isEmpty()) {
@@ -933,16 +979,18 @@ void ChatWindow::runChatRequests() {
 void ChatWindow::refreshControls() {
     const auto chat = chats_.constFind(activeChat_);
     const bool hasChat = chat != chats_.cend();
+    const bool reading = conversationTabs_->currentIndex() == 0;
     const bool idle = signedIn_ && pending_.command == Command::none;
     const auto title = !hasChat ? tr("Messages") : chat->room ? QStringLiteral("# ") + chat->name
         : chat->name == self_ ? tr("Notes") : chat->name;
     chatTitle_->setText(title);
     chatTitle_->setToolTip(title);
+    conversationTabs_->setVisible(hasChat && !chat->room);
     disconnectAction_->setEnabled(signedIn_);
-    findAction_->setEnabled(hasChat);
-    findButton_->setVisible(hasChat);
-    composerBar_->setVisible(hasChat);
-    replyBar_->setVisible(hasChat && chat->replyTo != 0);
+    findAction_->setEnabled(hasChat && reading);
+    findButton_->setVisible(hasChat && reading);
+    composerBar_->setVisible(hasChat && reading);
+    replyBar_->setVisible(hasChat && reading && chat->replyTo != 0);
     if (hasChat && chat->replyTo != 0) {
         replyPreview_->setText(tr("Reply to #%1").arg(chat->replyTo));
     }
@@ -1225,6 +1273,10 @@ void ChatWindow::renderChat(bool scrollToEnd) {
     transcript_->clear();
     bodyOffsets_.clear();
     updatePinnedPreview(chat == chats_.cend() ? nullptr : &*chat);
+    if (conversationTabs_->currentIndex() == 1) {
+        pinnedBar_->hide();
+        renderImportantMessages();
+    }
     if (chat == chats_.cend()) {
         transcript_->setPlaceholderText(tr("Open a chat by nickname or join a room."));
         rebuildSearch(false);

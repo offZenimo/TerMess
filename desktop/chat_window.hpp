@@ -22,7 +22,9 @@ class QSpinBox;
 class QSplitter;
 class QStackedWidget;
 class QSystemTrayIcon;
+class QTabBar;
 class QTextBrowser;
+class QTreeWidget;
 
 class ChatWindow final : public QMainWindow {
     Q_OBJECT
@@ -109,6 +111,9 @@ private:
     void hideMessage(qint64 id);
     void chooseUserToBlock();
     void showBlockedUsers();
+    QStringList priorityLabels() const;
+    void setMessagePriority(qint64 id, int priority);
+    void renderImportantMessages();
     void showPinnedMessages();
     void updatePinnedPreview(const Conversation* chat);
     void jumpToMessage(qint64 id);
@@ -153,7 +158,9 @@ private:
     QString activeChat_;
     QString self_;
     QString hiddenMessagesSetting_;
+    QString importantMessagesSetting_;
     QSet<qint64> hiddenMessages_;
+    QHash<qint64, int> messagePriorities_;
     QStringList blockedUsers_;
     QHash<quint64, QString> savedAttachments_;
     Request pending_;
@@ -182,6 +189,9 @@ private:
     QAction* notificationsAction_;
     QSystemTrayIcon* tray_ = nullptr;
     QLabel* chatTitle_;
+    QTabBar* conversationTabs_;
+    QStackedWidget* conversationBody_;
+    QTreeWidget* importantMessages_;
     QPushButton* findButton_;
     QWidget* pinnedBar_;
     QPushButton* pinnedPreview_;

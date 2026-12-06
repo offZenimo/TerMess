@@ -20,11 +20,13 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QTabBar>
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextBrowser>
 #include <QTextBlock>
+#include <QTreeWidget>
 #include <QUrl>
 
 #include <functional>
@@ -351,6 +353,15 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Copy message")));
     QCOMPARE(QApplication::clipboard()->text(), text);
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("High"), QStringLiteral("Importance")));
+    auto* conversationTabs = widget<QTabBar>(bob, "conversationTabs");
+    conversationTabs->setCurrentIndex(1);
+    auto* importantMessages = widget<QTreeWidget>(bob, "importantMessages");
+    QVERIFY(importantMessages->isVisible());
+    QCOMPARE(importantMessages->topLevelItemCount(), 1);
+    QCOMPARE(importantMessages->topLevelItem(0)->text(0), QStringLiteral("High"));
+    QCOMPARE(importantMessages->topLevelItem(0)->child(0)->text(0), text);
+    conversationTabs->setCurrentIndex(0);
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Reply")));
     QVERIFY(widget<QPushButton>(bob, "replyPreview")->isVisible());
     const auto reply = QStringLiteral("Reply from Bob");
@@ -472,6 +483,10 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(widget<QTextEdit>(restored, "transcript")->toPlainText().contains(text));
     QVERIFY(!widget<QTextEdit>(restored, "transcript")->toPlainText().contains(QStringLiteral("данные.bin")));
     QTRY_VERIFY(widget<QPushButton>(restored, "pinnedMessages")->isVisible());
+    widget<QTabBar>(restored, "conversationTabs")->setCurrentIndex(1);
+    const auto* restoredPriority = widget<QTreeWidget>(restored, "importantMessages")->topLevelItem(0);
+    QVERIFY(restoredPriority && restoredPriority->childCount() == 1);
+    QCOMPARE(restoredPriority->child(0)->text(0), text);
     QVERIFY(widget<QTextEdit>(restored, "transcript")->toPlainText().contains(QStringLiteral("Forwarded from alice")));
 
     server.terminate();
