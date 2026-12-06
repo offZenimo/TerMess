@@ -5,6 +5,8 @@
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QDir>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHostAddress>
@@ -12,20 +14,24 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QMenuBar>
 #include <QPushButton>
 #include <QRegularExpressionValidator>
 #include <QResizeEvent>
+#include <QSaveFile>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QSystemTrayIcon>
 #include <QTextCursor>
-#include <QTextEdit>
+#include <QTextBrowser>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -94,6 +100,21 @@ ChatWindow::ChatWindow() {
         refreshControls();
     });
     connect(&connection_, &ServerConnection::response, this, &ChatWindow::handleResponse);
+    connect(&connection_, &ServerConnection::fileSupportChanged, this, &ChatWindow::refreshControls);
+    connect(&attachments_, &AttachmentTransfer::sendingChanged, this, &ChatWindow::refreshControls);
+    connect(&attachments_, &AttachmentTransfer::problem, feedback_, &QLabel::setText);
+    connect(&attachments_, &AttachmentTransfer::sent, this,
+        [this](const QString& chat, const QString& name, qint64 size) {
+            if (chat != chatKey(self_, false)) {
+                showAttachment(chat, self_, name, size, 0);
+            }
+        });
+    connect(&attachments_, &AttachmentTransfer::received, this,
+        [this](const QString& sender, const QString& room, const QString& name, qint64 size, quint64 id) {
+            const bool isRoom = !room.isEmpty();
+            const auto key = ensureChat(isRoom ? room : sender, isRoom);
+            showAttachment(key, sender, name, size, id);
+        });
 }
 
 QWidget* ChatWindow::buildLogin() {
@@ -191,7 +212,9 @@ QWidget* ChatWindow::buildChats() {
     header->addWidget(leaveRoom_);
     conversationLayout->addLayout(header);
 
-    transcript_ = new QTextEdit;
+    transcript_ = new QTextBrowser;
+    transcript_->setOpenLinks(false);
+    transcript_->setOpenExternalLinks(false);
     transcript_->setObjectName(QStringLiteral("transcript"));
     transcript_->setAccessibleName(tr("Conversation messages"));
     transcript_->setReadOnly(true);
@@ -204,6 +227,9 @@ QWidget* ChatWindow::buildChats() {
     composer_->setObjectName(QStringLiteral("composer"));
     composer_->setAccessibleName(tr("Message"));
     composer_->setPlaceholderText(tr("Write a message"));
+    attach_ = new QPushButton(tr("Attach file…"));
+    attach_->setObjectName(QStringLiteral("attachButton"));
+    composeLayout->addWidget(attach_);
     composeLayout->addWidget(composer_, 1);
     send_ = new QPushButton(tr("Send"));
     send_->setObjectName(QStringLiteral("sendButton"));
@@ -236,6 +262,8 @@ QWidget* ChatWindow::buildChats() {
     connect(sidebar_, &QListWidget::currentItemChanged, this, &ChatWindow::chooseChat);
     connect(composer_, &QLineEdit::returnPressed, this, &ChatWindow::sendMessage);
     connect(send_, &QPushButton::clicked, this, &ChatWindow::sendMessage);
+    connect(attach_, &QPushButton::clicked, this, &ChatWindow::chooseAttachment);
+    connect(transcript_, &QTextBrowser::anchorClicked, this, &ChatWindow::saveAttachment);
     connect(composer_, &QLineEdit::textChanged, this, [this](const QString& text) {
         if (auto chat = chats_.find(activeChat_); chat != chats_.end()) {
             chat->draft = text;
@@ -436,6 +464,7 @@ void ChatWindow::startSession() {
 
 void ChatWindow::endSession(const QString& reason) {
     signedIn_ = false;
+    attachments_.reset();
     requestTimer_.stop();
     pending_ = {};
     history_.clear();
@@ -547,6 +576,58 @@ void ChatWindow::sendMessage() {
     request(wire, {Command::send, activeChat_, body, 0});
 }
 
+void ChatWindow::chooseAttachment() {
+    if (attachments_.isSending()) {
+        attachments_.cancelSend();
+        return;
+    }
+    const auto chat = activeChat_;
+    if (!signedIn_ || !connection_.supportsFiles() || !chats_.contains(chat)) {
+        return;
+    }
+    const auto path = QFileDialog::getOpenFileName(this, tr("Choose a file to send"),
+        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+    if (!path.isEmpty() && signedIn_ && chats_.contains(chat)) {
+        feedback_->clear();
+        attachments_.sendFile(path, chat);
+    }
+}
+
+void ChatWindow::saveAttachment(const QUrl& link) {
+    if (link.scheme() != QStringLiteral("termess-attachment")) {
+        return;
+    }
+    bool valid = false;
+    const auto id = link.path().toULongLong(&valid);
+    const auto attachment = valid ? attachments_.receivedFile(id) : std::nullopt;
+    if (!attachment) {
+        feedback_->setText(tr("This attachment is no longer available."));
+        return;
+    }
+    const QDir downloads(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+    const auto path = QFileDialog::getSaveFileName(this, tr("Save attachment"), downloads.filePath(attachment->name));
+    if (path.isEmpty()) {
+        return;
+    }
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(attachment->contents) != attachment->contents.size() ||
+        !file.commit()) {
+        feedback_->setText(tr("Could not save the attachment."));
+        return;
+    }
+    feedback_->setText(tr("Attachment saved."));
+}
+
+void ChatWindow::showAttachment(const QString& chat, const QString& sender, const QString& name,
+                                qint64 size, quint64 id) {
+    if (!chats_.contains(chat)) {
+        return;
+    }
+    const auto sizeLabel = QLocale().formattedDataSize(size, 1, QLocale::DataSizeIecFormat);
+    const auto label = id == 0 ? tr("File: %1 (%2)") : tr("Save %1 (%2)");
+    appendMessage(chat, {0, sender, label.arg(name, sizeLabel), {}, false, 0, id}, sender != self_);
+}
+
 bool ChatWindow::request(const QByteArray& wire, Request pending) {
     if (pending_.command != Command::none || !connection_.send(wire)) {
         return false;
@@ -619,6 +700,9 @@ void ChatWindow::refreshControls() {
     composerBar_->setVisible(hasChat);
     composer_->setEnabled(hasChat);
     send_->setEnabled(idle && hasChat);
+    attach_->setEnabled(signedIn_ && (attachments_.isSending() || (hasChat && connection_.supportsFiles())));
+    attach_->setText(attachments_.isSending() ? tr("Cancel file") : tr("Attach file…"));
+    attach_->setToolTip(connection_.supportsFiles() ? QString{} : tr("This server does not support attachments."));
     newChat_->setEnabled(idle);
     joinRoom_->setEnabled(idle);
     leaveRoom_->setVisible(hasChat && chat->room);
@@ -710,6 +794,9 @@ void ChatWindow::loadHistoryRecord(const QByteArray& fields) {
 }
 
 void ChatWindow::handleResponse(const QByteArray& line) {
+    if (attachments_.consume(line)) {
+        return;
+    }
     auto fields = line;
     const auto command = takeField(fields);
     if (command == "ERR") {
@@ -815,7 +902,16 @@ void ChatWindow::renderChat(bool scrollToEnd) {
         }
         cursor.insertText(label, author);
         cursor.insertBlock(QTextBlockFormat{}, normal);
-        cursor.insertText(message.deleted ? tr("Message deleted") : message.body, normal);
+        if (message.attachmentId != 0) {
+            auto link = normal;
+            link.setAnchor(true);
+            link.setAnchorHref(QStringLiteral("termess-attachment:%1").arg(message.attachmentId));
+            link.setForeground(palette().link());
+            link.setFontUnderline(true);
+            cursor.insertText(message.body, link);
+        } else {
+            cursor.insertText(message.deleted ? tr("Message deleted") : message.body, normal);
+        }
     }
     scrollbar->setValue(follow ? scrollbar->maximum() : previousScroll);
 }

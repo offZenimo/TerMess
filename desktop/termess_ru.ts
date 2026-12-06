@@ -251,6 +251,46 @@
         <source>TCP · Network</source>
         <translation>TCP · Сеть</translation>
     </message>
+    <message>
+        <source>Attach file…</source>
+        <translation>Прикрепить файл…</translation>
+    </message>
+    <message>
+        <source>Cancel file</source>
+        <translation>Отменить отправку файла</translation>
+    </message>
+    <message>
+        <source>Choose a file to send</source>
+        <translation>Выберите файл для отправки</translation>
+    </message>
+    <message>
+        <source>This attachment is no longer available.</source>
+        <translation>Вложение больше недоступно.</translation>
+    </message>
+    <message>
+        <source>Save attachment</source>
+        <translation>Сохранить вложение</translation>
+    </message>
+    <message>
+        <source>Could not save the attachment.</source>
+        <translation>Не удалось сохранить вложение.</translation>
+    </message>
+    <message>
+        <source>Attachment saved.</source>
+        <translation>Вложение сохранено.</translation>
+    </message>
+    <message>
+        <source>File: %1 (%2)</source>
+        <translation>Файл: %1 (%2)</translation>
+    </message>
+    <message>
+        <source>Save %1 (%2)</source>
+        <translation>Сохранить %1 (%2)</translation>
+    </message>
+    <message>
+        <source>This server does not support attachments.</source>
+        <translation>Сервер не поддерживает вложения.</translation>
+    </message>
 </context>
     <context>
         <name>ServerConnection</name>
@@ -291,4 +331,55 @@
             <translation>Неожиданный ответ сервера при входе.</translation>
         </message>
     </context>
+<context>
+    <name>AttachmentTransfer</name>
+    <message>
+        <source>The file transfer timed out.</source>
+        <translation>Сервер не ответил при передаче файла.</translation>
+    </message>
+    <message>
+        <source>Could not open the selected file.</source>
+        <translation>Не удалось открыть выбранный файл.</translation>
+    </message>
+    <message>
+        <source>Files may be up to 5 MiB.</source>
+        <translation>Максимальный размер файла — 5 МиБ.</translation>
+    </message>
+    <message>
+        <source>The file name exceeds 180 UTF-8 bytes.</source>
+        <translation>Имя файла длиннее 180 байт в UTF-8.</translation>
+    </message>
+    <message>
+        <source>File transfer cancelled.</source>
+        <translation>Передача файла отменена.</translation>
+    </message>
+    <message>
+        <source>Could not send the file.</source>
+        <translation>Не удалось отправить файл.</translation>
+    </message>
+    <message>
+        <source>Could not read the selected file.</source>
+        <translation>Не удалось прочитать выбранный файл.</translation>
+    </message>
+    <message>
+        <source>The recipient's client does not support attachments.</source>
+        <translation>Клиент получателя не поддерживает вложения.</translation>
+    </message>
+    <message>
+        <source>There are no connected recipients for this file.</source>
+        <translation>Нет подключённых получателей этого файла.</translation>
+    </message>
+    <message>
+        <source>A recipient is busy receiving files. Try again shortly.</source>
+        <translation>Один из участников занят приёмом файлов. Попробуйте чуть позже.</translation>
+    </message>
+    <message>
+        <source>The file transfer stopped when a participant left.</source>
+        <translation>Передача прервалась, когда один из участников вышел.</translation>
+    </message>
+    <message>
+        <source>The server rejected the attachment.</source>
+        <translation>Сервер отклонил вложение.</translation>
+    </message>
+</context>
 </TS>
