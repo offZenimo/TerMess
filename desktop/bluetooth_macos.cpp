@@ -235,6 +235,8 @@ private:
 }  // namespace
 
 int runMacBluetooth(int argc, char** argv) {
+    // Classic Bluetooth uses the Core Foundation run loop in this console helper.
+    qputenv("QT_EVENT_DISPATCHER_CORE_FOUNDATION", "1");
     QCoreApplication app(argc, argv);
     const auto args = app.arguments();
     if (args.size() != 4 || !protocol::isValidName(args.at(1).toStdString())) {

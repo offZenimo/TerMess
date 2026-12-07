@@ -77,6 +77,7 @@ if(APPLE)
     target_sources(termess-desktop PRIVATE desktop/bluetooth_macos.cpp desktop/bluetooth_macos.hpp)
     target_include_directories(termess-desktop PRIVATE src)
     target_link_libraries(termess-desktop PRIVATE Qt6::Bluetooth)
+    qt_import_plugins(termess-desktop INCLUDE Qt6::QDarwinBluetoothPermissionPlugin)
     set_target_properties(termess-desktop PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/desktop/Info.plist.in")
 endif()
