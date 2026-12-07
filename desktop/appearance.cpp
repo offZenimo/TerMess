@@ -70,8 +70,8 @@ void applyAppearance(const QString& theme, int scale) {
     const bool dark = theme == QStringLiteral("dark") ||
         (theme == QStringLiteral("system") && systemPalette.color(QPalette::Window).lightness() < 128);
     const Colors colors = dark
-        ? Colors{"#11151d", "#191f29", "#202733", "#4b5a68", "#f0f3f5", "#b5bfc9",
-                 "#a1e8cc", "#132c25", "#2a3842", "#254641"}
+        ? Colors{"#11141b", "#151920", "#282d37", "#2c343e", "#f0f3f5", "#abb5c0",
+                 "#a1e8cc", "#132c25", "#232c34", "#294944"}
         : Colors{"#fbfaf7", "#f0eee8", "#ffffff", "#899a96", "#192b29", "#526662",
                  "#236760", "#ffffff", "#e7eeea", "#dcece7"};
     qApp->setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
@@ -84,6 +84,7 @@ void applyAppearance(const QString& theme, int scale) {
     palette.setColor(QPalette::Text, QColor(colors.text));
     palette.setColor(QPalette::Button, QColor(colors.surface));
     palette.setColor(QPalette::ButtonText, QColor(colors.text));
+    palette.setColor(QPalette::Mid, QColor(colors.border));
     palette.setColor(QPalette::Highlight, QColor(colors.selection));
     palette.setColor(QPalette::HighlightedText, QColor(colors.text));
     palette.setColor(QPalette::PlaceholderText, QColor(colors.muted));
@@ -96,7 +97,7 @@ void applyAppearance(const QString& theme, int scale) {
 
     auto font = systemFont;
     if (font.pointSizeF() > 0) {
-        font.setPointSizeF(qMax(10.0, font.pointSizeF()) * scale / 100.0);
+        font.setPointSizeF(qMax(11.0, font.pointSizeF()) * scale / 100.0);
     } else {
         font.setPixelSize(qMax(1, font.pixelSize() * scale / 100));
     }
@@ -105,12 +106,21 @@ void applyAppearance(const QString& theme, int scale) {
     qApp->setStyleSheet(QStringLiteral(R"(
         QWidget#sidebarPanel { background: %1; }
         QWidget#conversationPanel { background: %12; }
-        QWidget#conversationComposer { background: %3; border: 1px solid %4; border-radius: 9px; }
+        QWidget#conversationComposer { background: %3; border: 1px solid %4; border-radius: 14px; }
+        QWidget#chatHeader { background: %1; border-bottom: 1px solid %4; }
+        QWidget#sidebarFooter { border-top: 1px solid %4; }
+        QLabel#sidebarTitle, QLabel#chatTitle { font-size: %13pt; font-weight: 700; }
+        QLineEdit#chatListSearch { background: %12; border: 1px solid %4; border-radius: 10px; padding: 8px; }
+        QPushButton#newChat { background: %5; border-radius: 10px; }
+        QPushButton#newChat:hover:enabled { background: %7; }
+        QPushButton#ownProfile { text-align: left; }
+        QStatusBar { background: %1; color: %2; }
+        QStatusBar::item { border: 0; }
         QLineEdit#composer { border: 0; background: transparent; padding: 8px; }
-        QLineEdit#composer:focus { border-bottom: 1px solid %8; }
+        QLineEdit#composer:focus { border: 0; }
         QPushButton[iconButton="true"] { border-color: transparent; background: transparent; padding: 4px; }
         QPushButton[iconButton="true"]:hover:enabled { background: %7; }
-        QPushButton[iconButton="true"]:focus { border: 1px solid %8; }
+        QPushButton[iconButton="true"]:focus { border: 1px solid transparent; }
         QPushButton[iconButton="true"]::menu-indicator { image: none; }
         QPushButton#sendButton:enabled { background: #a1e8cc; }
         QPushButton#sendButton:hover:enabled { background: #c1f3df; }
@@ -125,10 +135,10 @@ void applyAppearance(const QString& theme, int scale) {
         QPushButton#replyPreview:focus, QPushButton#pinnedPreview:focus { border-color: %8; }
         QLabel#brand { font-size: %10pt; font-weight: 700; }
         QLabel[heading="true"] { font-size: %11pt; font-weight: 700; }
-        QLabel#feedback { color: %2; }
+        QLabel#feedback { color: white; background: rgba(31, 40, 50, 230); border-radius: 12px; padding: 9px 16px; }
         QMenu, QDialog { background: %1; color: %6; }
         QMenu { border: 1px solid %4; padding: 4px; }
-        QMenu::item { padding: 5px 24px; border-radius: 3px; }
+        QMenu::item { padding: 7px 26px; border-radius: 6px; }
         QMenu::item:selected:enabled { background: %5; color: %6; }
         QMenu::separator { height: 1px; background: %4; margin: 4px 8px; }
         QLineEdit, QSpinBox, QTextEdit, QListWidget {
@@ -145,17 +155,19 @@ void applyAppearance(const QString& theme, int scale) {
         }
         QPushButton[primary="true"]:hover:enabled { background: %8; border-color: %6; }
         QLineEdit:focus, QSpinBox:focus, QTextEdit:focus, QListWidget:focus, QPushButton:focus {
-            border: 2px solid %8;
+            border: 1px solid %8;
         }
         QPushButton[primary="true"]:focus { border-color: %6; }
         QSplitter::handle { background: %4; width: 2px; }
         QTabBar::tab { background: transparent; color: %2; padding: 6px 12px; }
         QTabBar::tab:selected { color: %6; border-bottom: 2px solid %8; }
         QTabBar::tab:focus { background: %5; }
-        QComboBox:focus, QCheckBox:focus, QListWidget#chatList:focus, QTextBrowser#transcript:focus {
-            border: 1px solid %8;
-        }
+        QListWidget#chatList:focus, QTextBrowser#transcript:focus { border: 0; outline: 0; }
+        QScrollBar:vertical { width: 7px; background: transparent; }
+        QScrollBar::handle:vertical { background: %4; min-height: 24px; border-radius: 3px; }
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
     )").arg(colors.panel, colors.muted, colors.surface, colors.border, colors.selection,
             colors.text, colors.hover, colors.accent, colors.actionText)
-        .arg(25 * scale / 100).arg(13 * scale / 100).arg(colors.window));
+        .arg(25 * scale / 100).arg(13 * scale / 100).arg(colors.window).arg(16 * scale / 100));
 }

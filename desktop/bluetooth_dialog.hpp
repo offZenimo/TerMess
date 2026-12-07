@@ -29,6 +29,7 @@ private:
     QProcess chat_;
     QProcess scan_;
     QProcess visibility_;
+    QProcess radio_;
     QTimer connectTimeout_;
     QTimer scanTimeout_;
     QString peer_;
@@ -41,6 +42,7 @@ private:
     bool scanTimedOut_ = false;
     QLineEdit* nickname_;
     QLineEdit* address_;
+    QLineEdit* localAddress_;
     QPushButton* connect_;
     QPushButton* listen_;
     QPushButton* stop_;

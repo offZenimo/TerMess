@@ -1111,7 +1111,247 @@ In View, you can hide the text of messages in system notifications.</source>
             <source>Seconds</source>
             <translation>Секунды</translation>
         </message>
-</context>
+        <message>
+            <source>My profile</source>
+            <translation>Мой профиль</translation>
+        </message>
+        <message>
+            <source>Profile</source>
+            <translation>Профиль</translation>
+        </message>
+        <message>
+            <source>Username</source>
+            <translation>Имя пользователя</translation>
+        </message>
+        <message>
+            <source>Display name</source>
+            <translation>Отображаемое имя</translation>
+        </message>
+        <message>
+            <source>Bio</source>
+            <translation>О себе</translation>
+        </message>
+        <message>
+            <source>Avatar URL</source>
+            <translation>Ссылка на аватар</translation>
+        </message>
+        <message>
+            <source>Profile data is unavailable.</source>
+            <translation>Данные профиля недоступны.</translation>
+        </message>
+        <message>
+            <source>Sign in with a device key to edit your profile.</source>
+            <translation>Для редактирования профиля войдите с ключом устройства.</translation>
+        </message>
+        <message>
+            <source>Use an HTTPS avatar URL and shorten the name, bio, or link.</source>
+            <translation>Укажите HTTPS-ссылку на аватар и сократите имя, описание или ссылку.</translation>
+        </message>
+        <message>
+            <source>Wait for the current request and try again.</source>
+            <translation>Дождитесь завершения текущего запроса и повторите попытку.</translation>
+        </message>
+        <message>
+            <source>Could not save your profile.</source>
+            <translation>Не удалось сохранить профиль.</translation>
+        </message>
+        <message>
+            <source>Could not save all profile fields.</source>
+            <translation>Не удалось сохранить все поля профиля.</translation>
+        </message>
+        <message>
+            <source>Profile saved.</source>
+            <translation>Профиль сохранён.</translation>
+        </message>
+        <message>
+            <source>Create a Wi-Fi room</source>
+            <translation>Создать чат по Wi-Fi</translation>
+        </message>
+        <message>
+            <source>Find a Wi-Fi room</source>
+            <translation>Найти чат по Wi-Fi</translation>
+        </message>
+        <message>
+            <source>Local IPv4 address</source>
+            <translation>Локальный IPv4-адрес</translation>
+        </message>
+        <message>
+            <source>Nearby rooms</source>
+            <translation>Чаты рядом</translation>
+        </message>
+        <message>
+            <source>Invitation</source>
+            <translation>Приглашение</translation>
+        </message>
+        <message>
+            <source>Scan again</source>
+            <translation>Искать снова</translation>
+        </message>
+        <message>
+            <source>Copy Wi-Fi invitation</source>
+            <translation>Копировать приглашение Wi-Fi</translation>
+        </message>
+        <message>
+            <source>Wi-Fi invitation copied.</source>
+            <translation>Приглашение Wi-Fi скопировано.</translation>
+        </message>
+        <message>
+            <source>Starting your local room…</source>
+            <translation>Запускаем локальный чат…</translation>
+        </message>
+        <message>
+            <source>Joining the local room…</source>
+            <translation>Подключаемся к локальному чату…</translation>
+        </message>
+        <message>
+            <source>Disconnect before switching to a local room.</source>
+            <translation>Отключитесь от сервера перед входом в локальный чат.</translation>
+        </message>
+        <message>
+            <source>Use the address on your Wi-Fi network. Share the invitation with the people you want to join.</source>
+            <translation>Выберите адрес в вашей сети Wi-Fi. Поделитесь приглашением с участниками.</translation>
+        </message>
+        <message>
+            <source>Choose a nearby room and paste its invitation. You can also paste an invitation directly if discovery is unavailable.</source>
+            <translation>Выберите чат рядом и вставьте приглашение. Если поиск недоступен, вставьте приглашение напрямую.</translation>
+        </message>
+        <message>
+            <source>Paste a valid invitation for your local network.</source>
+            <translation>Вставьте действительное приглашение для вашей локальной сети.</translation>
+        </message>
+        <message>
+            <source>This invitation belongs to another room. Clear the selection or choose the matching room.</source>
+            <translation>Приглашение относится к другому чату. Снимите выделение или выберите нужный чат.</translation>
+        </message>
+        <message>
+            <source>Room created. Copy the invitation from the Connection menu.</source>
+            <translation>Чат создан. Приглашение можно скопировать в меню подключения.</translation>
+        </message>
+        <message>
+            <source>Keyboard shortcuts</source>
+            <translation>Горячие клавиши</translation>
+        </message>
+        <message>
+            <source>%1 — New chat</source>
+            <translation>%1 — новый чат</translation>
+        </message>
+        <message>
+            <source>%1 — Find in chat</source>
+            <translation>%1 — поиск в чате</translation>
+        </message>
+        <message>
+            <source>Ctrl+L — Chat list</source>
+            <translation>Ctrl+L — список чатов</translation>
+        </message>
+        <message>
+            <source>Ctrl+M — Message field</source>
+            <translation>Ctrl+M — поле сообщения</translation>
+        </message>
+        <message>
+            <source>Esc — Close chat</source>
+            <translation>Esc — закрыть чат</translation>
+        </message>
+        <message>
+            <source>Appearance</source>
+            <translation>Оформление</translation>
+        </message>
+        <message>
+            <source>Notifications</source>
+            <translation>Уведомления</translation>
+        </message>
+        <message>
+            <source>Files</source>
+            <translation>Файлы</translation>
+        </message>
+        <message>
+            <source>By word</source>
+            <translation>По словам</translation>
+        </message>
+        <message>
+            <source>Search mode</source>
+            <translation>Режим поиска</translation>
+        </message>
+        <message>
+            <source>Organize message</source>
+            <translation>Разложить по папкам</translation>
+        </message>
+        <message>
+            <source>Unblock %1</source>
+            <translation>Разблокировать %1</translation>
+        </message>
+        <message>
+            <source>Edit message…</source>
+            <translation>Редактировать сообщение…</translation>
+        </message>
+        <message>
+            <source>This text cannot be sent to the server.</source>
+            <translation>Этот текст нельзя отправить на сервер.</translation>
+        </message>
+        <message>
+            <source>Show in folder</source>
+            <translation>Показать в папке</translation>
+        </message>
+        <message>
+            <source>Open file</source>
+            <translation>Открыть файл</translation>
+        </message>
+        <message>
+            <source>Recording duration</source>
+            <translation>Длительность записи</translation>
+        </message>
+        <message>
+            <source>▶  Voice message</source>
+            <translation>▶  Голосовое сообщение</translation>
+        </message>
+        <message>
+            <source>Ⅱ  Pause voice message</source>
+            <translation>Ⅱ  Приостановить голосовое</translation>
+        </message>
+        <message>
+            <source>Could not play this voice message. Check the audio output.</source>
+            <translation>Не удалось воспроизвести голосовое. Проверьте устройство вывода.</translation>
+        </message>
+        <message>
+            <source>Could not open this voice message.</source>
+            <translation>Не удалось открыть голосовое сообщение.</translation>
+        </message>
+        <message>
+            <source>Anonymous voting</source>
+            <translation>Анонимное голосование</translation>
+        </message>
+        <message>
+            <source>Vote for this option</source>
+            <translation>Голосовать за этот вариант</translation>
+        </message>
+        <message>
+            <source>Voters · %1</source>
+            <translation>Голосовали за «%1»</translation>
+        </message>
+        <message>
+            <source>Voters</source>
+            <translation>Кто голосовал</translation>
+        </message>
+        <message>
+            <source>No votes for this option yet.</source>
+            <translation>За этот вариант пока никто не голосовал.</translation>
+        </message>
+        <message>
+            <source>Choose an existing chat</source>
+            <translation>Выберите чат</translation>
+        </message>
+        <message>
+            <source>Existing chat</source>
+            <translation>Из списка чатов</translation>
+        </message>
+        <message>
+            <source>%1 (@%2)</source>
+            <translation>%1 (@%2)</translation>
+        </message>
+        <message>
+            <source>Connect to a local IPv4 network first.</source>
+            <translation>Сначала подключитесь к локальной сети IPv4.</translation>
+        </message>
+    </context>
     <context>
         <name>ServerConnection</name>
         <message>
@@ -1149,6 +1389,18 @@ In View, you can hide the text of messages in system notifications.</source>
         <message>
             <source>Unexpected sign-in response.</source>
             <translation>Неожиданный ответ сервера при входе.</translation>
+        </message>
+        <message>
+            <source>The local server certificate does not match the invitation.</source>
+            <translation>Сертификат локального сервера не совпадает с приглашением.</translation>
+        </message>
+        <message>
+            <source>Could not verify the local room invitation or establish TLS.</source>
+            <translation>Не удалось проверить приглашение или установить TLS-соединение.</translation>
+        </message>
+        <message>
+            <source>Invalid local room invitation.</source>
+            <translation>Приглашение в локальный чат недействительно.</translation>
         </message>
     </context>
 <context>
@@ -1384,6 +1636,14 @@ In View, you can hide the text of messages in system notifications.</source>
             <source>Stop accepting nearby requests</source>
             <translation>Остановить приём запросов поблизости</translation>
         </message>
+        <message>
+            <source>Your Bluetooth address</source>
+            <translation>Ваш Bluetooth-адрес</translation>
+        </message>
+        <message>
+            <source>Unavailable</source>
+            <translation>Недоступен</translation>
+        </message>
     </context>
     <context>
         <name>MediaPreview</name>
@@ -1445,6 +1705,49 @@ In View, you can hide the text of messages in system notifications.</source>
         <message>
             <source>No microphone was found. Check the system recording device.</source>
             <translation>Микрофон не найден. Проверьте устройство записи в настройках системы.</translation>
+        </message>
+    </context>
+    <context>
+        <name>LocalRoom</name>
+        <message>
+            <source>The local server did not start in time.</source>
+            <translation>Локальный сервер не запустился вовремя.</translation>
+        </message>
+        <message>
+            <source>Could not start the local server helper.</source>
+            <translation>Не удалось запустить локальный сервер.</translation>
+        </message>
+        <message>
+            <source>The local room has closed.</source>
+            <translation>Локальный чат закрыт.</translation>
+        </message>
+        <message>
+            <source>Could not create the room certificate.</source>
+            <translation>Не удалось создать сертификат комнаты.</translation>
+        </message>
+        <message>
+            <source>Could not read the room certificate.</source>
+            <translation>Не удалось прочитать сертификат комнаты.</translation>
+        </message>
+        <message>
+            <source>The room certificate is invalid.</source>
+            <translation>Сертификат комнаты недействителен.</translation>
+        </message>
+        <message>
+            <source>Hosting requires termess-server and OpenSSL on this computer.</source>
+            <translation>Для создания чата нужны termess-server и OpenSSL на этом компьютере.</translation>
+        </message>
+        <message>
+            <source>Could not open a port on the selected network.</source>
+            <translation>Не удалось открыть порт в выбранной сети.</translation>
+        </message>
+        <message>
+            <source>Could not create a temporary folder for the room.</source>
+            <translation>Не удалось создать временную папку для чата.</translation>
+        </message>
+        <message>
+            <source>Could not configure the local room certificate.</source>
+            <translation>Не удалось настроить сертификат локального чата.</translation>
         </message>
     </context>
 </TS>

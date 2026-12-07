@@ -59,6 +59,15 @@ BluetoothDialog::BluetoothDialog(const QString& nickname, QWidget* parent) : QDi
     address_->setPlaceholderText(QStringLiteral("AA:BB:CC:DD:EE:FF"));
     address_->setMaxLength(17);
     form->addRow(tr("Peer Bluetooth address"), address_);
+    localAddress_ = new QLineEdit(tr("Unavailable"));
+    localAddress_->setReadOnly(true);
+    form->addRow(tr("Your Bluetooth address"), localAddress_);
+    connect(&radio_, &QProcess::readyReadStandardOutput, this, [this] {
+        while (radio_.canReadLine()) {
+            const auto address = QString::fromLatin1(readFrame(radio_));
+            if (bluetoothAddress().match(address).hasMatch()) localAddress_->setText(address.toUpper());
+        }
+    });
     layout->addLayout(form);
 
     auto* nearby = new QGroupBox(tr("Nearby users"));
@@ -113,7 +122,7 @@ BluetoothDialog::BluetoothDialog(const QString& nickname, QWidget* parent) : QDi
     input->addWidget(send_);
     layout->addLayout(input);
 
-    for (auto* process : {&chat_, &scan_, &visibility_}) {
+    for (auto* process : {&chat_, &scan_, &visibility_, &radio_}) {
 #ifdef Q_OS_WIN
         process->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
             args->flags |= CREATE_NO_WINDOW;
@@ -262,11 +271,13 @@ BluetoothDialog::BluetoothDialog(const QString& nickname, QWidget* parent) : QDi
         }
     });
     refresh();
-    resize(520, 600);
+    start(radio_, QStringLiteral("address"), searchStatus_);
+    searchStatus_->clear();
+    resize(520, 630);
 }
 
 BluetoothDialog::~BluetoothDialog() {
-    for (auto* process : {&chat_, &scan_, &visibility_}) {
+    for (auto* process : {&chat_, &scan_, &visibility_, &radio_}) {
         process->disconnect(this);
         if (running(*process)) {
             process->kill();
@@ -292,7 +303,8 @@ void BluetoothDialog::start(QProcess& process, const QString& mode, QLabel* stat
         scanTimedOut_ = false;
         scanTimeout_.start();
     }
-    process.start(helper, {nickname_->text(), QStringLiteral("--bluetooth-control"), mode});
+    const auto name = &process == &radio_ ? QStringLiteral("TerMess") : nickname_->text();
+    process.start(helper, {name, QStringLiteral("--bluetooth-control"), mode});
 }
 
 void BluetoothDialog::connectToPeer() {

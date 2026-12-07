@@ -6,8 +6,10 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QClipboard>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QBuffer>
 #include <QCalendarWidget>
 #include <QDate>
@@ -66,7 +68,8 @@ void openDialog(ChatWindow& window, const char* button, const QString& value) {
             dialog->accept();
         }
     });
-    widget<QPushButton>(window, button)->click();
+    if (auto* action = window.findChild<QAction*>(QString::fromLatin1(button))) action->trigger();
+    else widget<QPushButton>(window, button)->click();
 }
 
 void selectFileInDialog(ChatWindow& window, const QString& path) {
@@ -332,12 +335,12 @@ void DesktopTest::clientShowsSignInErrorAndCanRetry() {
     QCOMPARE(results->count(), 2);
     auto* nextMatch = widget<QPushButton>(window, "nextSearchMatch");
     nextMatch->click();
-    QCOMPARE(transcript->textCursor().block().text(), QStringLiteral("second hello"));
-    widget<QCheckBox>(window, "searchByMessage")->setChecked(false);
+    QVERIFY(transcript->textCursor().block().text().startsWith(QStringLiteral("second hello")));
+    widget<QComboBox>(window, "searchMode")->setCurrentIndex(1);
     QVERIFY(!results->isVisible());
     QCOMPARE(widget<QLabel>(window, "searchStatus")->text(), QStringLiteral("1/3"));
     nextMatch->click();
-    QCOMPARE(transcript->textCursor().block().text(), QStringLiteral("hello hello"));
+    QVERIFY(transcript->textCursor().block().text().startsWith(QStringLiteral("hello hello")));
     search->setText(QStringLiteral("Missing phrase"));
     QCOMPARE(widget<QLabel>(window, "searchStatus")->text(), QStringLiteral("No matches"));
     widget<QPushButton>(window, "closeChatSearch")->click();
@@ -401,6 +404,32 @@ void DesktopTest::chatsWithExistingServer() {
     login(bob, port, QStringLiteral("bob"), bobKey);
     QTRY_VERIFY(widget<QPushButton>(alice, "newChat")->isVisible());
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isVisible());
+    QTRY_VERIFY(widget<QPushButton>(alice, "newChat")->isEnabled());
+    auto* ownProfile = widget<QPushButton>(alice, "ownProfile");
+    const auto displayName = QStringLiteral("Алиса");
+    bool editedProfile = false;
+    QTimer editor;
+    connect(&editor, &QTimer::timeout, &alice, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog || dialog->objectName() != QStringLiteral("profileEditor")) return;
+        editor.stop();
+        auto* name = dialog->findChild<QLineEdit*>(QStringLiteral("profileDisplayName"));
+        auto* bio = dialog->findChild<QLineEdit*>(QStringLiteral("profileBio"));
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        if (name && bio && !name->isReadOnly() && buttons && buttons->button(QDialogButtonBox::Save)) {
+            name->setText(displayName);
+            bio->setText(QStringLiteral("Desktop test"));
+            editedProfile = true;
+            buttons->button(QDialogButtonBox::Save)->click();
+        } else {
+            dialog->reject();
+        }
+    });
+    editor.start(20);
+    ownProfile->click();
+    QTRY_VERIFY(editedProfile);
+    QTRY_COMPARE(ownProfile->text(), displayName);
+    QTRY_VERIFY(widget<QPushButton>(alice, "newChat")->isEnabled());
     openDialog(alice, "newChat", QStringLiteral("bob"));
     auto* aliceSend = widget<QPushButton>(alice, "sendButton");
     QTRY_VERIFY(aliceSend->isVisible() && aliceSend->isEnabled());
@@ -412,13 +441,14 @@ void DesktopTest::chatsWithExistingServer() {
     bobsChats->setCurrentRow(0);
     auto* bobsTranscript = widget<QTextBrowser>(bob, "transcript");
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(text));
+    QTRY_COMPARE(widget<QLabel>(bob, "chatTitle")->text(), displayName);
     QTRY_VERIFY(widget<QLineEdit>(alice, "composer")->text().isEmpty());
 
     bob.activateWindow();
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Copy message")));
     QCOMPARE(QApplication::clipboard()->text(), text);
-    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("High"), QStringLiteral("Importance")));
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("High"), QStringLiteral("Organize message")));
     auto* conversationTabs = widget<QTabBar>(bob, "conversationTabs");
     conversationTabs->setCurrentIndex(1);
     auto* importantMessages = widget<QTreeWidget>(bob, "importantMessages");
@@ -464,7 +494,7 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Forward message…"), {},
         forwardDialogInput(QStringLiteral("alice"), false)));
-    QTRY_COMPARE(alicesTranscript->toPlainText().split(QLatin1Char('\n')).count(text), 3);
+    QTRY_COMPARE(alicesTranscript->toPlainText().count(text), 3);
     QVERIFY(!alicesTranscript->toPlainText().contains(QStringLiteral("Forwarded message")));
     QCOMPARE(alicesTranscript->toHtml().count(QStringLiteral("termess-author:alice")), 1);
 
@@ -482,7 +512,7 @@ void DesktopTest::chatsWithExistingServer() {
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Pin message")));
     QCOMPARE(pinnedPreview->text(), latest);
     pinnedPreview->click();
-    QVERIFY(alicesTranscript->textCursor().block().next().text() == latest);
+    QVERIFY(alicesTranscript->textCursor().block().text().startsWith(latest));
     QVERIFY(triggerMessageAction(alice, reply, QStringLiteral("Delete for me")));
     QVERIFY(!alicesTranscript->toPlainText().contains(reply));
     QVERIFY(bobsTranscript->toPlainText().contains(reply));
@@ -527,12 +557,12 @@ void DesktopTest::chatsWithExistingServer() {
     QFile saved(savePath);
     QVERIFY(saved.open(QIODevice::ReadOnly));
     QCOMPARE(saved.readAll(), payload);
-    QVERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("View saved file")));
+    QVERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("Show in folder")));
     QVERIFY(triggerMessageAction(bob, caption, QStringLiteral("Forward attachment…"), {},
         forwardDialogInput(QStringLiteral("alice"), false)));
     QTRY_COMPARE(alicesTranscript->toPlainText().count(caption), 2);
 
-    QTRY_VERIFY(widget<QPushButton>(bob, "joinRoom")->isEnabled());
+    QTRY_VERIFY(widget<QAction>(bob, "joinRoom")->isEnabled());
     openDialog(alice, "joinRoom", QStringLiteral("team"));
     openDialog(bob, "joinRoom", QStringLiteral("team"));
     QTRY_COMPARE(bobsChats->count(), 2);
