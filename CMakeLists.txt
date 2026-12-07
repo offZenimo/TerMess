@@ -22,7 +22,7 @@ if(WIN32)
     endif()
 endif()
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network LinguistTools)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network LinguistTools Multimedia MultimediaWidgets)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,15 +41,25 @@ add_library(termess-desktop-ui STATIC
     desktop/chat_window.cpp
     desktop/chat_window_actions.cpp
     desktop/chat_window.hpp
+    desktop/media_preview.cpp
+    desktop/media_preview.hpp
+    desktop/voice_recorder.cpp
+    desktop/voice_recorder.hpp
     desktop/server_connection.cpp
     desktop/server_connection.hpp
 )
 target_include_directories(termess-desktop-ui PUBLIC desktop PRIVATE src)
-target_link_libraries(termess-desktop-ui PUBLIC Qt6::Widgets Qt6::Network)
+target_link_libraries(termess-desktop-ui PUBLIC Qt6::Widgets Qt6::Network Qt6::Multimedia Qt6::MultimediaWidgets)
 qt_add_resources(termess-desktop-ui "termess_reactions"
     PREFIX "/fonts"
     BASE "desktop/fonts"
     FILES "desktop/fonts/TerMessReactions.ttf" "desktop/fonts/OFL.txt"
+)
+file(GLOB TERMESS_EMOJI_IMAGES CONFIGURE_DEPENDS "desktop/reactions/*.png")
+qt_add_resources(termess-desktop-ui "termess_emoji"
+    PREFIX "/reactions"
+    BASE "desktop/reactions"
+    FILES ${TERMESS_EMOJI_IMAGES} "desktop/reactions/NOTICE.txt" "desktop/reactions/LICENSE.txt"
 )
 
 if(WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -85,7 +95,7 @@ if(APPLE)
     target_sources(termess-desktop PRIVATE desktop/bluetooth_macos.cpp desktop/bluetooth_macos.hpp)
     target_include_directories(termess-desktop PRIVATE src)
     target_link_libraries(termess-desktop PRIVATE Qt6::Bluetooth)
-    qt_import_plugins(termess-desktop INCLUDE Qt6::QDarwinBluetoothPermissionPlugin)
+    qt_import_plugins(termess-desktop INCLUDE Qt6::QDarwinBluetoothPermissionPlugin Qt6::QDarwinMicrophonePermissionPlugin)
     set_target_properties(termess-desktop PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/desktop/Info.plist.in")
 endif()

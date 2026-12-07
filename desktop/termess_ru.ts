@@ -630,6 +630,366 @@
             <source>Unexpected sign-in response.</source>
             <translation>Неожиданный ответ сервера при входе.</translation>
         </message>
+        <message>
+            <source>Use the same device key to sign in to your account again. Leave it empty to enter as a guest.</source>
+            <translation>Для повторного входа используйте тот же ключ устройства. Оставьте поле пустым, чтобы войти как гость.</translation>
+        </message>
+        <message>
+            <source>Selected files</source>
+            <translation>Выбранные файлы</translation>
+        </message>
+        <message>
+            <source>Remove selected file</source>
+            <translation>Убрать выбранный файл</translation>
+        </message>
+        <message>
+            <source>TerMess logo</source>
+            <translation>Логотип TerMess</translation>
+        </message>
+        <message>
+            <source>Version %1</source>
+            <translation>Версия %1</translation>
+        </message>
+        <message>
+            <source>Font license…</source>
+            <translation>Лицензия шрифта…</translation>
+        </message>
+        <message>
+            <source>Font license</source>
+            <translation>Лицензия шрифта</translation>
+        </message>
+        <message>
+            <source>The file caption exceeds 256 UTF-8 bytes.</source>
+            <translation>Подпись к файлу превышает 256 байт UTF-8.</translation>
+        </message>
+        <message>
+            <source>This server does not support file captions.</source>
+            <translation>Этот сервер не поддерживает подписи к файлам.</translation>
+        </message>
+        <message>
+            <source>Choose files to send</source>
+            <translation>Выберите файлы для отправки</translation>
+        </message>
+        <message>
+            <source>Only local files can be attached.</source>
+            <translation>Можно прикреплять только локальные файлы.</translation>
+        </message>
+        <message>
+            <source>%1 exceeds the %2 MiB file limit.</source>
+            <translation>Файл %1 превышает лимит %2 МиБ.</translation>
+        </message>
+        <message>
+            <source>Select up to %1 files at once.</source>
+            <translation>Выберите не более %1 файлов за раз.</translation>
+        </message>
+        <message>
+            <source>Add a caption to the selected files</source>
+            <translation>Добавьте подпись к выбранным файлам</translation>
+        </message>
+        <message>
+            <source>Select files, add a caption, then send.</source>
+            <translation>Выберите файлы, добавьте подпись и нажмите «Отправить».</translation>
+        </message>
+        <message>
+            <source>Copy selection</source>
+            <translation>Копировать выделенное</translation>
+        </message>
+        <message>
+            <source>Reply to %1: %2</source>
+            <translation>Ответ для %1: %2</translation>
+        </message>
+        <message>
+            <source>Original message unavailable</source>
+            <translation>Исходное сообщение недоступно</translation>
+        </message>
+        <message>
+            <source>Third-party licenses…</source>
+            <translation>Лицензии сторонних компонентов…</translation>
+        </message>
+        <message>
+            <source>Third-party licenses</source>
+            <translation>Лицензии сторонних компонентов</translation>
+        </message>
+        <message>
+            <source>Like</source>
+            <translation>Нравится</translation>
+        </message>
+        <message>
+            <source>Heart</source>
+            <translation>Сердце</translation>
+        </message>
+        <message>
+            <source>Laugh</source>
+            <translation>Смех</translation>
+        </message>
+        <message>
+            <source>New messages</source>
+            <translation>Новые сообщения</translation>
+        </message>
+        <message>
+            <source>New reactions</source>
+            <translation>Новые реакции</translation>
+        </message>
+        <message>
+            <source>Hide message content in notifications</source>
+            <translation>Скрывать содержание сообщений в уведомлениях</translation>
+        </message>
+        <message>
+            <source>New reaction in %1</source>
+            <translation>Новая реакция в чате %1</translation>
+        </message>
+        <message>
+            <source> (%1 reactions)</source>
+            <translation> (реакций: %1)</translation>
+        </message>
+        <message>
+            <source>Sort important messages</source>
+            <translation>Сортировка важных сообщений</translation>
+        </message>
+        <message>
+            <source>Newest messages first</source>
+            <translation>Сначала недавно отправленные</translation>
+        </message>
+        <message>
+            <source>Recently marked first</source>
+            <translation>Сначала недавно отмеченные</translation>
+        </message>
+        <message>
+            <source>Block %1…</source>
+            <translation>Заблокировать %1…</translation>
+        </message>
+        <message>
+            <source>Folders</source>
+            <translation>Папки</translation>
+        </message>
+        <message>
+            <source>New folder…</source>
+            <translation>Новая папка…</translation>
+        </message>
+        <message>
+            <source>New folder</source>
+            <translation>Новая папка</translation>
+        </message>
+        <message>
+            <source>Folder name</source>
+            <translation>Название папки</translation>
+        </message>
+        <message>
+            <source>Pinned messages</source>
+            <translation>Закреплённые сообщения</translation>
+        </message>
+        <message>
+            <source>Members</source>
+            <translation>Участники</translation>
+        </message>
+        <message>
+            <source>%1 joined the room.</source>
+            <translation>%1 присоединился к комнате.</translation>
+        </message>
+        <message>
+            <source>%1 left the room.</source>
+            <translation>%1 покинул комнату.</translation>
+        </message>
+        <message>
+            <source>Room members</source>
+            <translation>Участники комнаты</translation>
+        </message>
+        <message>
+            <source>Read by</source>
+            <translation>Прочитали</translation>
+        </message>
+        <message>
+            <source>Read by…</source>
+            <translation>Кто прочитал…</translation>
+        </message>
+        <message>
+            <source>No names to show.</source>
+            <translation>Список пуст.</translation>
+        </message>
+        <message>
+            <source>Filter chats</source>
+            <translation>Фильтр чатов</translation>
+        </message>
+        <message>
+            <source>All chats</source>
+            <translation>Все чаты</translation>
+        </message>
+        <message>
+            <source>Contacts</source>
+            <translation>Контакты</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Избранное</translation>
+        </message>
+        <message>
+            <source>Pinned chats</source>
+            <translation>Закреплённые чаты</translation>
+        </message>
+        <message>
+            <source>Unpin chat</source>
+            <translation>Открепить чат</translation>
+        </message>
+        <message>
+            <source>Pin chat</source>
+            <translation>Закрепить чат</translation>
+        </message>
+        <message>
+            <source>Remove from favorites</source>
+            <translation>Убрать из избранного</translation>
+        </message>
+        <message>
+            <source>Add to favorites</source>
+            <translation>Добавить в избранное</translation>
+        </message>
+        <message>
+            <source>Remove contact</source>
+            <translation>Удалить контакт</translation>
+        </message>
+        <message>
+            <source>Add contact</source>
+            <translation>Добавить контакт</translation>
+        </message>
+        <message>
+            <source>Remove from folder</source>
+            <translation>Убрать из папки</translation>
+        </message>
+        <message>
+            <source>Record voice</source>
+            <translation>Записать голосовое</translation>
+        </message>
+        <message>
+            <source>Stop recording</source>
+            <translation>Остановить запись</translation>
+        </message>
+        <message>
+            <source>Could not preview the attachment.</source>
+            <translation>Не удалось открыть предпросмотр вложения.</translation>
+        </message>
+        <message>
+            <source>Preview</source>
+            <translation>Предпросмотр</translation>
+        </message>
+        <message>
+            <source>Timer</source>
+            <translation>Таймер</translation>
+        </message>
+        <message>
+            <source>Timer · %1 s</source>
+            <translation>Таймер · %1 с</translation>
+        </message>
+        <message>
+            <source>Message timer</source>
+            <translation>Таймер сообщения</translation>
+        </message>
+        <message>
+            <source>Next text message</source>
+            <translation>Следующее текстовое сообщение</translation>
+        </message>
+        <message>
+            <source>Entire chat</source>
+            <translation>Весь чат</translation>
+        </message>
+        <message>
+            <source>Apply to</source>
+            <translation>Применить к</translation>
+        </message>
+        <message>
+            <source> s</source>
+            <translation> с</translation>
+        </message>
+        <message>
+            <source>Off</source>
+            <translation>Выключен</translation>
+        </message>
+        <message>
+            <source>Delete after sending</source>
+            <translation>Удалить после отправки</translation>
+        </message>
+        <message>
+            <source>Deletes at %1</source>
+            <translation>Удалится в %1</translation>
+        </message>
+        <message>
+            <source>The server could not set the timer.</source>
+            <translation>Сервер не смог установить таймер.</translation>
+        </message>
+        <message>
+            <source>The server rejected the poll or vote.</source>
+            <translation>Сервер отклонил опрос или голос.</translation>
+        </message>
+        <message>
+            <source>New poll…</source>
+            <translation>Создать опрос…</translation>
+        </message>
+        <message>
+            <source>New poll</source>
+            <translation>Новый опрос</translation>
+        </message>
+        <message>
+            <source>Question</source>
+            <translation>Вопрос</translation>
+        </message>
+        <message>
+            <source>Options</source>
+            <translation>Варианты</translation>
+        </message>
+        <message>
+            <source>Enter 2–6 options, one per line.</source>
+            <translation>Введите от 2 до 6 вариантов, по одному на строку.</translation>
+        </message>
+        <message>
+            <source>Use a question and 2–6 distinct options. Keep each option short and omit vertical bars.</source>
+            <translation>Введите вопрос и от 2 до 6 разных вариантов. Варианты должны быть короткими и без вертикальных черт.</translation>
+        </message>
+        <message>
+            <source>Poll</source>
+            <translation>Опрос</translation>
+        </message>
+        <message>
+            <source>Poll results</source>
+            <translation>Результаты опроса</translation>
+        </message>
+        <message>
+            <source>Vote in poll</source>
+            <translation>Проголосовать</translation>
+        </message>
+        <message>
+            <source>%1. %2 (%3)</source>
+            <translation>%1. %2 (%3)</translation>
+        </message>
+        <message>
+            <source>&amp;Connection</source>
+            <translation>&amp;Подключение</translation>
+        </message>
+        <message>
+            <source>Server sign-in</source>
+            <translation>Вход на сервер</translation>
+        </message>
+        <message>
+            <source>Disconnect to change the server.</source>
+            <translation>Отключитесь, чтобы сменить сервер.</translation>
+        </message>
+        <message>
+            <source>Quick start</source>
+            <translation>Быстрый старт</translation>
+        </message>
+        <message>
+            <source>Enter the server address, port and your nickname. Leave the device key empty to join as a guest. For a local account, use the same private 64-digit lowercase hexadecimal key each time.
+
+Open a chat by nickname, or join a room by name. To send a file, choose it, add a caption and press Send.
+
+For direct Bluetooth chat, pair the devices in your system settings. In TerMess, one person accepts nearby requests and the other searches.
+
+In View, you can hide the text of messages in system notifications.</source>
+            <translation>Укажите адрес сервера, порт и ник. Для гостевого входа оставьте ключ устройства пустым. Для локального аккаунта каждый раз используйте один и тот же приватный ключ из 64 строчных шестнадцатеричных символов.
+
+Откройте чат по нику или комнату по её имени. Чтобы отправить файл, выберите его, добавьте подпись и нажмите «Отправить».
+
+Для прямого чата по Bluetooth сопрягите устройства в системных настройках. В TerMess один участник включает приём запросов поблизости, второй запускает поиск.
+
+Содержание системных уведомлений можно скрыть в меню «Вид».</translation>
+        </message>
     </context>
 <context>
     <name>AttachmentTransfer</name>
@@ -839,6 +1199,84 @@
         <message>
             <source>You: %1</source>
             <translation>Вы: %1</translation>
+        </message>
+        <message>
+            <source>Pair the devices in your system Bluetooth settings. One person accepts nearby requests, and the other finds and selects them.</source>
+            <translation>Сопрягите устройства в системных настройках Bluetooth. Один участник включает приём запросов поблизости, второй находит его и подключается.</translation>
+        </message>
+        <message>
+            <source>Accept nearby requests</source>
+            <translation>Принимать запросы поблизости</translation>
+        </message>
+        <message>
+            <source>Listen by address</source>
+            <translation>Ожидать запрос по адресу</translation>
+        </message>
+        <message>
+            <source>Accept a request from someone who already knows your Bluetooth address.</source>
+            <translation>Принимать запрос от собеседника, который уже знает ваш Bluetooth-адрес.</translation>
+        </message>
+        <message>
+            <source>No TerMess users found. Check pairing and ask the other person to accept nearby requests.</source>
+            <translation>Пользователи TerMess не найдены. Проверьте сопряжение и попросите собеседника включить приём запросов поблизости.</translation>
+        </message>
+        <message>
+            <source>Stop accepting nearby requests</source>
+            <translation>Остановить приём запросов поблизости</translation>
+        </message>
+    </context>
+    <context>
+        <name>MediaPreview</name>
+        <message>
+            <source>Back to messages</source>
+            <translation>Назад к сообщениям</translation>
+        </message>
+        <message>
+            <source>Fit to window</source>
+            <translation>По размеру окна</translation>
+        </message>
+        <message>
+            <source>Image zoom</source>
+            <translation>Масштаб изображения</translation>
+        </message>
+        <message>
+            <source>Play</source>
+            <translation>Воспроизвести</translation>
+        </message>
+        <message>
+            <source>Pause</source>
+            <translation>Пауза</translation>
+        </message>
+        <message>
+            <source>Playback position</source>
+            <translation>Позиция воспроизведения</translation>
+        </message>
+        <message>
+            <source>This media file could not be played.</source>
+            <translation>Не удалось воспроизвести этот медиафайл.</translation>
+        </message>
+    </context>
+    <context>
+        <name>VoiceRecorder</name>
+        <message>
+            <source>Allow microphone access in your system settings.</source>
+            <translation>Разрешите доступ к микрофону в системных настройках.</translation>
+        </message>
+        <message>
+            <source>A microphone with a supported recording format is required.</source>
+            <translation>Требуется микрофон с поддерживаемым форматом записи.</translation>
+        </message>
+        <message>
+            <source>The microphone could not be opened.</source>
+            <translation>Не удалось открыть микрофон.</translation>
+        </message>
+        <message>
+            <source>Recording stopped because the microphone became unavailable.</source>
+            <translation>Запись остановлена. Микрофон недоступен.</translation>
+        </message>
+        <message>
+            <source>Could not save the recording.</source>
+            <translation>Не удалось сохранить запись.</translation>
         </message>
     </context>
 </TS>

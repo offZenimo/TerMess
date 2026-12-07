@@ -1,7 +1,9 @@
 #include "appearance.hpp"
+#include "protocol.hpp"
 
 #include <QApplication>
 #include <QFontDatabase>
+#include <QHash>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
@@ -31,6 +33,21 @@ QString reactionFontFamily() {
         return QFontDatabase::applicationFontFamilies(font).value(0);
     }();
     return family;
+}
+
+const QPixmap& reactionPixmap(const QByteArray& code) {
+    static const auto images = [] {
+        Q_INIT_RESOURCE(termess_emoji);
+        QHash<QByteArray, QPixmap> result;
+        for (const auto& reaction : protocol::reactions) {
+            const QByteArray id(reaction.code.data(), reaction.code.size());
+            result.insert(id, QPixmap(QStringLiteral(":/reactions/%1.png").arg(QString::fromLatin1(id))));
+        }
+        return result;
+    }();
+    static const QPixmap empty;
+    const auto image = images.constFind(code);
+    return image == images.cend() ? empty : *image;
 }
 
 QIcon desktopIcon() {

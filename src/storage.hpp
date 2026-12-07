@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,6 +22,14 @@ struct Message {
     std::string senderReaction{};
     std::string recipientReaction{};
     std::string forwardedFrom{};
+    std::int64_t sentAt = 0;
+    std::int64_t expiresAt = 0;
+    std::string pollOptions{};
+    bool attachment = false;
+    std::set<std::string, std::less<>> roomAudience{};
+    std::set<std::string, std::less<>> roomReaders{};
+    std::map<std::string, std::string, std::less<>> roomReactions{};
+    std::map<std::string, int, std::less<>> liveVotes{};
 };
 
 struct Profile {
@@ -52,6 +62,12 @@ public:
     Message findMessage(std::int64_t id) const;
     void update(const Message& message);
     std::vector<Message> history(std::string_view user, std::string_view peer, bool includePins) const;
+    std::vector<Message> expiredMessages(std::int64_t now) const;
+    std::int64_t nextExpiry() const;
+    int timer(std::string_view conversation) const;
+    void setTimer(std::string_view conversation, int seconds);
+    std::map<std::string, int, std::less<>> pollVotes(std::int64_t id) const;
+    void setPollVote(std::int64_t id, std::string_view voter, int choice);
 
 private:
     sqlite3* db = nullptr;

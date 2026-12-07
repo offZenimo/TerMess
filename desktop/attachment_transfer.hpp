@@ -29,6 +29,7 @@ public:
     void cancelSend();
     bool consume(const QByteArray& response);
     std::optional<File> cachedFile(quint64 id) const;
+    void forgetFile(quint64 id);
     void reset();
 
 signals:

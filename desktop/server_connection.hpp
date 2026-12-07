@@ -22,6 +22,7 @@ public:
     bool supportsExtendedFiles() const { return supportsExtendedFiles_; }
     bool supportsChatActions() const { return supportsChatActions_; }
     bool supportsExtendedChatActions() const { return supportsExtendedChatActions_; }
+    bool supportsRoomActions() const { return supportsRoomActions_; }
 
 signals:
     void signedIn();
@@ -32,7 +33,7 @@ signals:
 
 private:
     enum class Phase { idle, signingIn, active };
-    enum class Capability { none, files, chatActions, extendedActions, extendedFiles };
+    enum class Capability { none, files, chatActions, extendedActions, extendedFiles, roomActions };
 
     void receiveLines();
     void setMode(Mode mode);
@@ -51,4 +52,5 @@ private:
     bool supportsExtendedFiles_ = false;
     bool supportsChatActions_ = false;
     bool supportsExtendedChatActions_ = false;
+    bool supportsRoomActions_ = false;
 };

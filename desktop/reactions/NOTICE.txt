@@ -1,0 +1,6 @@
+Noto Emoji artwork, https://github.com/googlefonts/noto-emoji
+Copyright 2013–2017 Google Inc. and the Noto Emoji contributors.
+
+TerMess uses a selection of unmodified emoji artwork from Noto Color Emoji
+2.051. The emoji artwork is licensed under the Apache License, Version 2.0.
+The font file itself is not distributed in this directory.

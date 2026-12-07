@@ -73,7 +73,7 @@ void execute(sqlite3* db, const char* sql) {
 Message extractMessage(const Statement& row) {
     return {row.integer(0), row.string(1), row.string(2), row.string(3), row.integer(4),
             static_cast<int>(row.integer(5)), row.integer(6) != 0, row.integer(7) != 0,
-            row.string(8), row.string(9), row.string(10)};
+            row.string(8), row.string(9), row.string(10), row.integer(11), row.integer(12), row.string(13)};
 }
 
 }  // namespace
@@ -112,7 +112,7 @@ Storage::Storage(const char* path) {
         std::int64_t schema = 0;
         {
             Statement version(db, "PRAGMA user_version");
-            if (!version.next() || version.integer(0) < 0 || version.integer(0) > 3) {
+            if (!version.next() || version.integer(0) < 0 || version.integer(0) > 6) {
                 throw StorageError("Unsupported database schema");
             }
             schema = version.integer(0);
@@ -166,6 +166,41 @@ CREATE TABLE blocked_users (
     PRIMARY KEY (owner, peer)
 ) WITHOUT ROWID;
 PRAGMA user_version=3;
+COMMIT;
+)SQL");
+        }
+        if (schema < 4) {
+            execute(db, R"SQL(
+BEGIN;
+ALTER TABLE messages ADD COLUMN sent_at INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version=4;
+COMMIT;
+)SQL");
+        }
+        if (schema < 5) {
+            execute(db, R"SQL(
+BEGIN;
+ALTER TABLE messages ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX messages_expiring ON messages(expires_at) WHERE expires_at > 0;
+CREATE TABLE chat_timers (
+    conversation TEXT PRIMARY KEY NOT NULL,
+    seconds INTEGER NOT NULL CHECK(seconds BETWEEN 1 AND 86400)
+) WITHOUT ROWID;
+PRAGMA user_version=5;
+COMMIT;
+)SQL");
+        }
+        if (schema < 6) {
+            execute(db, R"SQL(
+BEGIN;
+ALTER TABLE messages ADD COLUMN poll_options TEXT NOT NULL DEFAULT '';
+CREATE TABLE poll_votes (
+    message INTEGER NOT NULL REFERENCES messages(id),
+    voter TEXT NOT NULL REFERENCES accounts(username),
+    choice INTEGER NOT NULL CHECK(choice BETWEEN 0 AND 5),
+    PRIMARY KEY (message, voter)
+) WITHOUT ROWID;
+PRAGMA user_version=6;
 COMMIT;
 )SQL");
         }
@@ -258,19 +293,22 @@ ORDER BY username LIMIT 20
 }
 
 void Storage::insert(Message& message) {
-    Statement query(db, "INSERT INTO messages(sender, recipient, body, reply_to, forwarded_from) VALUES(?, ?, ?, ?, ?)");
+    Statement query(db, "INSERT INTO messages(sender, recipient, body, reply_to, forwarded_from, sent_at, expires_at, poll_options) VALUES(?, ?, ?, ?, ?, ?, ?, ?)");
     query.bind(1, message.sender);
     query.bind(2, message.recipient);
     query.bind(3, message.body);
     query.bind(4, message.replyTo);
     query.bind(5, message.forwardedFrom);
+    query.bind(6, message.sentAt);
+    query.bind(7, message.expiresAt);
+    query.bind(8, message.pollOptions);
     query.next();
     message.id = sqlite3_last_insert_rowid(db);
 }
 
 Message Storage::findMessage(std::int64_t id) const {
     Statement query(db, R"SQL(
-SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from
+SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from, sent_at, expires_at, poll_options
 FROM messages WHERE id=?
 )SQL");
     query.bind(1, id);
@@ -279,7 +317,7 @@ FROM messages WHERE id=?
 
 void Storage::update(const Message& message) {
     Statement query(db, R"SQL(
-UPDATE messages SET body=?, status=?, deleted=?, pinned=?, sender_reaction=?, recipient_reaction=? WHERE id=?
+UPDATE messages SET body=?, status=?, deleted=?, pinned=?, sender_reaction=?, recipient_reaction=?, expires_at=?, poll_options=? WHERE id=?
 )SQL");
     query.bind(1, message.body);
     query.bind(2, message.status);
@@ -287,7 +325,9 @@ UPDATE messages SET body=?, status=?, deleted=?, pinned=?, sender_reaction=?, re
     query.bind(4, static_cast<int>(message.pinned));
     query.bind(5, message.senderReaction);
     query.bind(6, message.recipientReaction);
-    query.bind(7, message.id);
+    query.bind(7, message.expiresAt);
+    query.bind(8, message.pollOptions);
+    query.bind(9, message.id);
     query.next();
 }
 
@@ -302,7 +342,7 @@ WITH recent AS (
     WHERE pinned=1 AND ((sender=?1 AND recipient=?2) OR (sender=?2 AND recipient=?1))
     ORDER BY id DESC LIMIT ?4
 )
-SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from
+SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from, sent_at, expires_at, poll_options
 FROM messages
 WHERE id IN (SELECT id FROM recent UNION SELECT id FROM pinned_messages)
 ORDER BY id
@@ -316,4 +356,55 @@ ORDER BY id
         result.push_back(extractMessage(query));
     }
     return result;
+}
+
+std::vector<Message> Storage::expiredMessages(std::int64_t now) const {
+    Statement query(db, R"SQL(
+SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from, sent_at, expires_at, poll_options
+FROM messages WHERE expires_at > 0 AND expires_at <= ?
+)SQL");
+    query.bind(1, now);
+    std::vector<Message> messages;
+    while (query.next()) messages.push_back(extractMessage(query));
+    return messages;
+}
+
+std::int64_t Storage::nextExpiry() const {
+    Statement query(db, "SELECT expires_at FROM messages WHERE expires_at > 0 ORDER BY expires_at LIMIT 1");
+    return query.next() ? query.integer(0) : 0;
+}
+
+int Storage::timer(std::string_view conversation) const {
+    Statement query(db, "SELECT seconds FROM chat_timers WHERE conversation=?");
+    query.bind(1, conversation);
+    return query.next() ? static_cast<int>(query.integer(0)) : 0;
+}
+
+void Storage::setTimer(std::string_view conversation, int seconds) {
+    if (seconds == 0) {
+        Statement query(db, "DELETE FROM chat_timers WHERE conversation=?");
+        query.bind(1, conversation);
+        query.next();
+    } else {
+        Statement query(db, "INSERT OR REPLACE INTO chat_timers(conversation, seconds) VALUES(?, ?)");
+        query.bind(1, conversation);
+        query.bind(2, seconds);
+        query.next();
+    }
+}
+
+std::map<std::string, int, std::less<>> Storage::pollVotes(std::int64_t id) const {
+    Statement query(db, "SELECT voter, choice FROM poll_votes WHERE message=?");
+    query.bind(1, id);
+    std::map<std::string, int, std::less<>> result;
+    while (query.next()) result.emplace(query.string(0), static_cast<int>(query.integer(1)));
+    return result;
+}
+
+void Storage::setPollVote(std::int64_t id, std::string_view voter, int choice) {
+    Statement query(db, "INSERT OR REPLACE INTO poll_votes(message, voter, choice) VALUES(?, ?, ?)");
+    query.bind(1, id);
+    query.bind(2, voter);
+    query.bind(3, choice);
+    query.next();
 }

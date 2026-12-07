@@ -6,6 +6,7 @@ import socket
 import sqlite3
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import ExitStack, contextmanager
 
@@ -63,6 +64,152 @@ class Peer:
 
 
 class FeatureTest(unittest.TestCase):
+    def test_scheduled_message_and_poll_persist_or_expire_as_expected(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as temp:
+            database = pathlib.Path(temp).resolve() / "interaction.sqlite"
+            for restart in (False, True):
+                with ExitStack() as stack:
+                    stack.enter_context(serve(port, HOST, 16, database))
+                    alice, bob = Peer(stack, port), Peer(stack, port)
+                    for peer, name in [(alice, "alice"), (bob, "bob")]:
+                        self.assertEqual(peer.exchange(f"AUTH {name} " + name[0] * 64), "OK NAME")
+                        self.assertEqual(peer.exchange("CAPS CHAT_ACTIONS3"), "OK CAPS CHAT_ACTIONS3")
+                    if not restart:
+                        self.assertEqual(alice.exchange("POLL_CREATE USER bob Day?|Monday|Tuesday"), "STATE 1 SENT")
+                        self.assertRegex(alice.line(), r"^SENT_AT 1 \d+$")
+                        self.assertEqual(alice.line(), "POLL_STATE 1 -1 0 0 |Monday|Tuesday")
+                        self.assertEqual(bob.line(), "MSG2 1 alice 0 Day?")
+                        self.assertRegex(bob.line(), r"^SENT_AT 1 \d+$")
+                        self.assertEqual(bob.line(), "POLL_STATE 1 -1 0 0 |Monday|Tuesday")
+                        self.assertEqual(bob.exchange("VOTE 1 2"), "ERR INVALID_POLL")
+                        self.assertEqual(bob.exchange("VOTE 1 1"), "POLL_STATE 1 1 0 1 |Monday|Tuesday")
+                        self.assertEqual(bob.line(), "OK VOTE 1")
+                        self.assertEqual(alice.line(), "POLL_STATE 1 -1 0 1 |Monday|Tuesday")
+                        self.assertEqual(alice.exchange("CHAT_TTL USER bob 60"), "TIMER USER bob 60")
+                        self.assertEqual(alice.line(), "OK CHAT_TTL")
+                        self.assertEqual(bob.line(), "TIMER USER alice 60")
+                        self.assertEqual(alice.exchange("SEND_TTL bob 2 0 expires"), "STATE 2 SENT")
+                        sent = int(alice.line().split()[-1])
+                        deadline = int(alice.line().split()[-1])
+                        self.assertEqual(deadline, sent + 2)
+                        self.assertEqual(bob.line(), "MSG2 2 alice 0 expires")
+                        self.assertEqual(bob.line(), f"SENT_AT 2 {sent}")
+                        self.assertEqual(bob.line(), f"EXPIRES_AT 2 {deadline}")
+                    else:
+                        self.assertEqual(bob.exchange("CHAT_TTL USER alice"), "TIMER USER alice 60")
+                        self.assertEqual(bob.line(), "OK CHAT_TTL")
+                        self.assertEqual(bob.exchange("HISTORY alice"), "HISTORY 1 alice bob 0 SENT BODY Day?")
+                        self.assertRegex(bob.line(), r"^SENT_AT 1 \d+$")
+                        self.assertEqual(bob.line(), "POLL_STATE 1 1 0 1 |Monday|Tuesday")
+                        self.assertEqual(bob.line(), "HISTORY 2 alice bob 0 SENT DELETED")
+                        self.assertEqual(bob.line(), f"SENT_AT 2 {sent}")
+                        self.assertEqual(bob.line(), "OK HISTORY")
+                        self.assertEqual(bob.exchange("VOTE 1 0"), "POLL_STATE 1 0 1 0 |Monday|Tuesday")
+                        self.assertEqual(bob.line(), "OK VOTE 1")
+                        self.assertEqual(alice.line(), "POLL_STATE 1 -1 1 0 |Monday|Tuesday")
+                if not restart:
+                    time.sleep(max(0, deadline - time.time()) + 0.1)
+
+    def test_shared_room_timer_and_votes(self):
+        port = free_port()
+        with serve(port), ExitStack() as stack:
+            alice, bob = (Peer(stack, port) for _ in range(2))
+            for peer, name in [(alice, "alice"), (bob, "bob")]:
+                self.assertEqual(peer.exchange(f"NAME {name}"), "OK NAME")
+                self.assertEqual(peer.exchange("CAPS CHAT_ACTIONS3"), "OK CAPS CHAT_ACTIONS3")
+                self.assertEqual(peer.exchange("JOIN room"), "OK JOIN room")
+            self.assertEqual(alice.line(), "ROOM_MEMBER room JOIN bob")
+            self.assertEqual(alice.exchange("CHAT_TTL ROOM room 2"), "TIMER ROOM room 2")
+            self.assertEqual(alice.line(), "OK CHAT_TTL")
+            self.assertEqual(bob.line(), "TIMER ROOM room 2")
+            self.assertTrue(bob.exchange("POLL_CREATE ROOM room Day?|Mo|Tu").startswith("ROOM2 room -1 bob 0 "))
+            self.assertRegex(bob.line(), r"^EXPIRES_AT -1 \d+$")
+            self.assertEqual(bob.line(), "POLL_STATE -1 -1 0 0 |Mo|Tu")
+            self.assertEqual(bob.line(), "OK POST_POLL room")
+            self.assertTrue(alice.line().startswith("ROOM2 room -1 bob 0 "))
+            self.assertRegex(alice.line(), r"^EXPIRES_AT -1 \d+$")
+            self.assertEqual(alice.line(), "POLL_STATE -1 -1 0 0 |Mo|Tu")
+            self.assertEqual(alice.exchange("VOTE -1 0"), "POLL_STATE -1 0 1 0 |Mo|Tu")
+            self.assertEqual(alice.line(), "OK VOTE -1")
+            self.assertEqual(bob.line(), "POLL_STATE -1 -1 1 0 |Mo|Tu")
+            self.assertEqual(alice.line(), "DELETED -1")
+            self.assertEqual(bob.line(), "DELETED -1")
+
+    def test_room_actions_and_legacy_chat_can_share_a_room(self):
+        port = free_port()
+        with serve(port), ExitStack() as stack:
+            alice, bob, legacy, newcomer = (Peer(stack, port) for _ in range(4))
+            for peer, name in [(alice, "alice"), (bob, "bob"), (legacy, "lite"), (newcomer, "cara")]:
+                self.assertEqual(peer.exchange(f"NAME {name}"), "OK NAME")
+                if peer != legacy:
+                    self.assertEqual(peer.exchange("CAPS CHAT_ACTIONS3"), "OK CAPS CHAT_ACTIONS3")
+            self.assertEqual(alice.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(bob.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(alice.line(), "ROOM_MEMBER team JOIN bob")
+            self.assertEqual(legacy.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(alice.line(), "ROOM_MEMBER team JOIN lite")
+            self.assertEqual(bob.line(), "ROOM_MEMBER team JOIN lite")
+            alice.send("MEMBERS team")
+            self.assertEqual({alice.line() for _ in range(3)}, {"MEMBER team alice", "MEMBER team bob", "MEMBER team lite"})
+            self.assertEqual(alice.line(), "OK MEMBERS team")
+
+            frame = alice.exchange("POST2 team 0 first")
+            parts = frame.split(" ", 6)
+            self.assertEqual(parts[:5], ["ROOM2", "team", "-1", "alice", "0"])
+            self.assertGreater(int(parts[5]), 0)
+            self.assertEqual(parts[6], "first")
+            self.assertEqual(alice.line(), "OK POST2 team")
+            self.assertEqual(bob.line(), frame)
+            self.assertEqual(legacy.line(), "ROOM team alice first")
+            self.assertEqual(newcomer.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(alice.line(), "ROOM_MEMBER team JOIN cara")
+            self.assertEqual(bob.line(), "ROOM_MEMBER team JOIN cara")
+            self.assertEqual(newcomer.exchange("READERS -1"), "ERR MESSAGE_NOT_FOUND")
+            self.assertEqual(bob.exchange("DELETE -1"), "ERR MESSAGE_NOT_FOUND")
+            self.assertEqual(bob.exchange("READ -1"), "OK READ -1")
+            self.assertEqual(alice.exchange("READERS -1"), "READER -1 bob")
+            self.assertEqual(alice.line(), "OK READERS -1")
+            self.assertEqual(bob.exchange("REACT -1 fire"), "ROOM_DETAIL -1 0 fire fire")
+            self.assertEqual(bob.line(), "OK REACT -1")
+            self.assertEqual(alice.line(), "ROOM_DETAIL -1 0 - fire")
+            self.assertEqual(alice.exchange("PIN -1"), "ROOM_DETAIL -1 1 - fire")
+            self.assertEqual(alice.line(), "OK PIN -1")
+            self.assertEqual(bob.line(), "ROOM_DETAIL -1 1 fire fire")
+            self.assertTrue(bob.exchange("POST2 team -1 reply").startswith("ROOM2 team -2 bob -1 "))
+            self.assertEqual(bob.line(), "OK POST2 team")
+            self.assertTrue(alice.line().endswith(" reply"))
+            self.assertTrue(newcomer.line().endswith(" reply"))
+            self.assertEqual(legacy.line(), "ROOM team bob reply")
+            self.assertEqual(alice.exchange("DELETE -1"), "DELETED -1")
+            self.assertEqual(alice.line(), "OK DELETE -1")
+            self.assertEqual(bob.line(), "DELETED -1")
+            self.assertEqual(bob.exchange("LEAVE team"), "OK LEAVE team")
+            self.assertEqual(alice.line(), "ROOM_MEMBER team LEAVE bob")
+            self.assertEqual(bob.exchange("READERS -2"), "ERR MESSAGE_NOT_FOUND")
+
+    def test_message_timestamp_survives_server_restart(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as temp:
+            database = pathlib.Path(temp).resolve() / "timestamps.sqlite"
+            for restart in (False, True):
+                with ExitStack() as stack:
+                    stack.enter_context(serve(port, HOST, 16, database))
+                    alice = Peer(stack, port)
+                    self.assertEqual(alice.exchange("AUTH alice " + "a" * 64), "OK NAME")
+                    self.assertEqual(alice.exchange("CAPS CHAT_ACTIONS3"), "OK CAPS CHAT_ACTIONS3")
+                    if not restart:
+                        bob = Peer(stack, port)
+                        self.assertEqual(bob.exchange("AUTH bob " + "b" * 64), "OK NAME")
+                        self.assertEqual(alice.exchange("SEND2 bob hello"), "STATE 1 SENT")
+                        timestamp = alice.line()
+                        self.assertRegex(timestamp, r"^SENT_AT 1 [1-9][0-9]+$")
+                        self.assertEqual(bob.line(), "MSG2 1 alice 0 hello")
+                    else:
+                        self.assertEqual(alice.exchange("HISTORY bob"), "HISTORY 1 alice bob 0 SENT BODY hello")
+                        self.assertEqual(alice.line(), timestamp)
+                        self.assertEqual(alice.line(), "OK HISTORY")
+
     def test_account_block_list_applies_to_text_and_files_after_restart(self):
         port = free_port()
         with tempfile.TemporaryDirectory() as temp:
