@@ -49,6 +49,7 @@ struct Client {
     bool chatActions3 = false;
     unsigned incomingFiles = 0;
     std::optional<FileUpload> upload;
+    std::optional<std::string> avatarDraft;
 
     bool queue(std::string_view line);
     bool canQueue(std::string_view line) const;
@@ -57,7 +58,7 @@ struct Client {
 
 class Chat {
 public:
-    Chat(std::vector<Client>& clients, Storage* storage, std::string_view roomToken = {});
+    Chat(std::vector<Client>& clients, ChatStorage* storage, std::string_view roomToken = {});
     void handle(Client& client, std::string_view line);
     void leave(Client& client);
     bool hasFileUploads() const;
@@ -67,7 +68,7 @@ public:
 
 private:
     std::vector<Client>& clients;
-    Storage* storage;
+    ChatStorage* storage;
     const std::string_view roomToken;
     std::deque<Message> recent;
     std::int64_t nextGuestId = -1;
@@ -79,7 +80,7 @@ private:
     void registerClient(Client& client, std::string_view command, std::string_view args);
     void sendPrivate(Client& client, std::string_view command, std::string_view args,
                      std::string_view forwardedFrom = {}, std::string_view pollOptions = {}, bool publicPoll = false);
-    void forwardMessage(Client& client, std::string_view args);
+    void forwardMessage(Client& client, std::string_view args, bool room = false);
     void updateMessageDetails(Client& client, std::string_view command, std::string_view args);
     void storeMessage(const Message& message);
     void changeMessage(Client& client, std::string_view command, std::string_view args);
@@ -87,7 +88,8 @@ private:
     void setBlocked(Client& client, std::string_view peer, bool blocked);
     bool blocksSender(const Client* peer, std::string_view recipient, std::string_view sender) const;
     void search(Client& client, std::string_view prefix);
-    void group(Client& client, std::string_view command, std::string_view args, std::string_view pollOptions = {}, bool publicPoll = false);
+    void group(Client& client, std::string_view command, std::string_view args, std::string_view pollOptions = {}, bool publicPoll = false,
+               std::string_view forwardedFrom = {});
     void announceRoomPresence(const Client& client, std::string_view room, bool joined);
     void updateRoomMessage(Client& client, Message& message, std::string_view command, std::string_view value);
     void configureTimer(Client& client, std::string_view args);
@@ -99,6 +101,7 @@ private:
     void listPollVoters(Client& client, std::string_view args);
     void queuePoll(Client& client, const Message& message) const;
     void profile(Client& client, std::string_view command, std::string_view args);
+    void profileImage(Client& client, std::string_view args);
     void history(Client& client, std::string_view args, bool byDay);
     void handleFile(Client& client, std::string_view args);
     void beginFile(Client& client, std::string_view args, bool grouped);
