@@ -39,6 +39,10 @@ public:
         QBluetoothLocalDevice radio;
         if (!radio.isValid() || radio.hostMode() == QBluetoothLocalDevice::HostPoweredOff) {
             fail(QStringLiteral("Bluetooth is unavailable. Turn on Bluetooth in System Settings."));
+        } else if (target_ == QStringLiteral("address")) {
+            const auto address = radio.address();
+            if (!address.isNull()) std::cout << address.toString().toStdString() << std::endl;
+            QCoreApplication::exit(address.isNull() ? 1 : 0);
         } else if (target_ == QStringLiteral("scan")) {
             scan();
         } else if (target_ == QStringLiteral("visible") || target_ == QStringLiteral("listen")) {

@@ -7,11 +7,18 @@
 #include <QHash>
 #include <QList>
 #include <QMainWindow>
+#include <QNetworkAccessManager>
+#include <QPixmap>
+#include <QUrl>
 #include <QSet>
 #include <QString>
 #include <QTextFormat>
 
 class MediaPreview;
+class QMediaPlayer;
+class QTemporaryFile;
+class ActionToast;
+class LocalRoom;
 class VoiceRecorder;
 class QDate;
 class QAction;
@@ -67,6 +74,8 @@ private:
         int ownVote = -1;
         bool system = false;
         quint64 attachmentGroup = 0;
+        bool unread = false;
+        bool publicPoll = false;
     };
 
     struct Conversation {
@@ -78,7 +87,7 @@ private:
         QStringList attachmentPaths;
         qint64 replyTo = 0;
         bool historyLoaded = false;
-        unsigned unread = 0;
+        qsizetype unread = 0;
         qint64 lastActivity = 0;
         qsizetype firstUnreadRow = -1;
         QSet<qint64> unreadReactions;
@@ -107,7 +116,7 @@ private:
     static constexpr int messageRowProperty = QTextFormat::UserProperty + 2;
 
     enum class Command { none, send, join, leave, history, historyDay, read, pin, unpin, react, forward, remove,
-                         block, unblock, blockedList, roomMembers, readers, chatTimer, pollCreate, pollVote };
+                         block, unblock, blockedList, roomMembers, readers, chatTimer, pollCreate, pollVote, edit, profileRead, profileSave, pollVoters };
     struct Request {
         Command command = Command::none;
         QString chat;
@@ -121,6 +130,18 @@ private:
     QWidget* buildPinnedBar();
     void buildMenus();
     void showSettings();
+    void resetSessionPreferences();
+    void toggleVoicePlayback(quint64 id);
+    void stopVoicePlayback();
+    void showLocalRooms(bool host);
+    void showProfile(const QString& nickname);
+    void openProfileEditor(const QString& nickname);
+    void receiveProfile(const QByteArray& fields);
+    bool sendProfileUpdate();
+    void updateProfileWidgets();
+    void loadAvatar(const QString& nickname);
+    QString displayName(const QString& nickname) const;
+    QPixmap avatarPhoto(const QString& nickname) const;
     void showCalendar();
     bool jumpToDate(const QDate& date);
     void finishDayHistory();
@@ -132,7 +153,8 @@ private:
     void updateNetworkMode(ServerConnection::Mode mode);
     void setSidebarVisible(bool visible);
     void updateLayout();
-    void markActiveChatRead();
+    void positionOverlays();
+    void closeActiveChat();
     void scheduleChatRequests();
     bool messageBodyVisible(int position) const;
     void startSession();
@@ -142,7 +164,7 @@ private:
     void showNames(const QString& title, const QStringList& names);
     void showTimerOptions(bool wholeChat);
     void createPoll();
-    void showPoll(qint64 id);
+    void editMessage(qint64 id);
     void chooseChat();
     void selectChat(const QString& key);
     void showChatMenu(const QPoint& point);
@@ -202,6 +224,19 @@ private:
     Message* findMessage(qint64 id);
     QString chatError(const QByteArray& code) const;
 
+    struct Profile {
+        QString name;
+        QString bio;
+        QUrl avatar;
+        QPixmap photo;
+    };
+    QNetworkAccessManager avatarNetwork_;
+    QHash<QString, Profile> profiles_;
+    QSet<QString> profileLookups_;
+    QList<QPair<QByteArray, QByteArray>> profileUpdates_;
+    quint64 profileSession_ = 0;
+    LocalRoom* localRoom_;
+    bool joiningLocalRoom_ = false;
     ServerConnection connection_;
     AttachmentTransfer attachments_{connection_};
     QTimer requestTimer_;
@@ -235,6 +270,7 @@ private:
     bool stopAttachmentBatch_ = false;
     Request pending_;
     bool account_ = false;
+    bool blockedListLoaded_ = false;
     bool signedIn_ = false;
     bool compact_ = false;
     bool hiddenInTray_ = false;
@@ -258,6 +294,8 @@ private:
     QLineEdit* chatListSearch_;
     QListWidget* sidebar_;
     QComboBox* chatFilter_;
+    QPushButton* folderMenuButton_;
+    QAction* searchIcon_;
     QPushButton* toggleChats_;
     QAction* disconnectAction_;
     QActionGroup* themeActions_;
@@ -277,7 +315,9 @@ private:
     QPushButton* unreadReactionsButton_;
     QLabel* chatTitle_;
     QLabel* chatAvatar_;
-    QLabel* ownAvatar_;
+    QPushButton* ownProfile_;
+    QPushButton* sidebarSettings_;
+    QWidget* chatActivity_;
     QWidget* workspaceToolbar_;
     QPushButton* workspaceMenuButton_;
     QPushButton* sidebarMenuButton_;
@@ -286,6 +326,12 @@ private:
     MediaPreview* mediaPreview_;
     quint64 previewedFile_ = 0;
     VoiceRecorder* voiceRecorder_;
+    QMediaPlayer* voicePlayer_;
+    QTemporaryFile* voiceFile_ = nullptr;
+    quint64 playingVoice_ = 0;
+    QTimer recordingClock_;
+    QElapsedTimer recordingElapsed_;
+    QLabel* recordingTime_;
     QString recordingChat_;
     QTreeWidget* importantMessages_;
     QComboBox* importantSort_;
@@ -299,10 +345,10 @@ private:
     QPushButton* pinnedMessages_;
     QWidget* searchBar_;
     QLineEdit* searchInput_;
-    QCheckBox* searchByMessage_;
+    QComboBox* searchMode_;
     QListWidget* searchResults_;
     QLabel* searchStatus_;
-    QLabel* feedback_;
+    ActionToast* feedback_;
     QTextBrowser* transcript_ = nullptr;
     QWidget* composerBar_;
     QWidget* attachmentBar_;
@@ -315,6 +361,6 @@ private:
     QPushButton* attach_;
     QPushButton* voice_;
     QPushButton* newChat_;
-    QPushButton* joinRoom_;
+    QAction* joinRoom_;
     QAction* leaveRoom_;
 };

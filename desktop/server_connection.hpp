@@ -14,7 +14,8 @@ public:
     ~ServerConnection() override;
 
     void open(const QHostAddress& address, quint16 port, const QByteArray& nickname,
-              const QByteArray& key);
+              const QByteArray& key, const QByteArray& certificatePin = {},
+              const QByteArray& roomSecret = {});
     void close();
     bool send(const QByteArray& command);
     Mode mode() const { return mode_; }
@@ -46,6 +47,7 @@ private:
     void sendLogin();
     QTimer timeout_;
     QByteArray login_;
+    QByteArray certificatePin_;
     Phase phase_ = Phase::idle;
     Mode mode_ = Mode::offline;
     Capability awaitingCapability_ = Capability::none;

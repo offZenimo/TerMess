@@ -31,7 +31,7 @@ int main(int argc, char* argv[]) {
     if (russian && translator.load(QStringLiteral(":/i18n/termess_ru.qm"))) {
         app.installTranslator(&translator);
     }
-    applyAppearance(settings.value(QStringLiteral("theme"), QStringLiteral("system")).toString(),
+    applyAppearance(settings.value(QStringLiteral("theme"), QStringLiteral("dark")).toString(),
                     settings.value(QStringLiteral("scale"), 100).toInt());
     ChatWindow window;
     window.show();
