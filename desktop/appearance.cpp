@@ -70,8 +70,8 @@ void applyAppearance(const QString& theme, int scale) {
     const bool dark = theme == QStringLiteral("dark") ||
         (theme == QStringLiteral("system") && systemPalette.color(QPalette::Window).lightness() < 128);
     const Colors colors = dark
-        ? Colors{"#151c1c", "#1c2525", "#202a2a", "#546462", "#eef4f1", "#b3c2be",
-                 "#a2e3c9", "#122d25", "#2c3b39", "#254741"}
+        ? Colors{"#11151d", "#191f29", "#202733", "#4b5a68", "#f0f3f5", "#b5bfc9",
+                 "#a1e8cc", "#132c25", "#2a3842", "#254641"}
         : Colors{"#fbfaf7", "#f0eee8", "#ffffff", "#899a96", "#192b29", "#526662",
                  "#236760", "#ffffff", "#e7eeea", "#dcece7"};
     qApp->setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
@@ -104,6 +104,16 @@ void applyAppearance(const QString& theme, int scale) {
 
     qApp->setStyleSheet(QStringLiteral(R"(
         QWidget#sidebarPanel { background: %1; }
+        QWidget#conversationPanel { background: %12; }
+        QWidget#conversationComposer { background: %3; border: 1px solid %4; border-radius: 9px; }
+        QLineEdit#composer { border: 0; background: transparent; padding: 8px; }
+        QLineEdit#composer:focus { border-bottom: 1px solid %8; }
+        QPushButton[iconButton="true"] { border-color: transparent; background: transparent; padding: 4px; }
+        QPushButton[iconButton="true"]:hover:enabled { background: %7; }
+        QPushButton[iconButton="true"]:focus { border: 1px solid %8; }
+        QPushButton[iconButton="true"]::menu-indicator { image: none; }
+        QPushButton#sendButton:enabled { background: #a1e8cc; }
+        QPushButton#sendButton:hover:enabled { background: #c1f3df; }
         QWidget#workspaceToolbar { background: %1; border-bottom: 1px solid %4; }
         QWidget#signInCard { background: %3; border: 1px solid %4; border-radius: 12px; }
         QLabel#emptyChatTitle { color: %6; font-size: %11pt; font-weight: 650; padding: 6px; }
@@ -147,5 +157,5 @@ void applyAppearance(const QString& theme, int scale) {
         }
     )").arg(colors.panel, colors.muted, colors.surface, colors.border, colors.selection,
             colors.text, colors.hover, colors.accent, colors.actionText)
-        .arg(25 * scale / 100).arg(13 * scale / 100));
+        .arg(25 * scale / 100).arg(13 * scale / 100).arg(colors.window));
 }

@@ -41,6 +41,8 @@ add_library(termess-desktop-ui STATIC
     desktop/chat_window.cpp
     desktop/chat_window_actions.cpp
     desktop/chat_window.hpp
+    desktop/conversation_widgets.cpp
+    desktop/conversation_widgets.hpp
     desktop/media_preview.cpp
     desktop/media_preview.hpp
     desktop/voice_recorder.cpp

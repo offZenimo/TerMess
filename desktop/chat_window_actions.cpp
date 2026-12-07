@@ -1,10 +1,13 @@
 #include "chat_window.hpp"
+#include "conversation_widgets.hpp"
+#include "media_preview.hpp"
 
 #include "appearance.hpp"
 #include "protocol.hpp"
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QCalendarWidget>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
@@ -24,11 +27,14 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QStackedWidget>
+#include <QTabBar>
 #include <QTextBlock>
 #include <QTextBrowser>
 #include <QTreeWidget>
@@ -106,6 +112,77 @@ QWidget* ChatWindow::buildSearchBar() {
     return bar;
 }
 
+void ChatWindow::showCalendar() {
+    const auto key = activeChat_;
+    if (!signedIn_ || !chats_.contains(key) || pending_.command != Command::none) return;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Jump to date"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* calendar = new QCalendarWidget;
+    calendar->setObjectName(QStringLiteral("messageCalendar"));
+    calendar->setGridVisible(false);
+    calendar->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+    calendar->setMinimumDate(QDate(1970, 1, 2));
+    layout->addWidget(calendar);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    auto* go = buttons->addButton(tr("Go to date"), QDialogButtonBox::AcceptRole);
+    go->setDefault(true);
+    layout->addWidget(buttons);
+    connect(calendar, &QCalendarWidget::clicked, &dialog, &QDialog::accept);
+    connect(calendar, &QCalendarWidget::activated, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted || activeChat_ != key || !chats_.contains(key)) return;
+    const auto date = calendar->selectedDate();
+    const auto& chat = chats_[key];
+    if (account_ && !chat.room && connection_.supportsRoomActions()) {
+        const auto start = date.startOfDay();
+        const auto end = date.addDays(1).startOfDay();
+        if (start.isValid() && end.isValid()) {
+            history_.clear();
+            auto wire = "HISTORY_DAY " + chat.name.toLatin1() + ' ' + QByteArray::number(start.toSecsSinceEpoch()) +
+                        ' ' + QByteArray::number(end.toSecsSinceEpoch());
+            if (request(wire, {Command::historyDay, key, date.toString(Qt::ISODate)})) return;
+        }
+    }
+    if (!jumpToDate(date)) feedback_->setText(tr("No messages on this date."));
+}
+
+bool ChatWindow::jumpToDate(const QDate& date) {
+    const auto chat = chats_.constFind(activeChat_);
+    if (chat == chats_.cend()) return false;
+    qsizetype first = -1;
+    qint64 sentAt = 0;
+    for (qsizetype i = 0; i < chat->messages.size(); ++i) {
+        const auto& message = chat->messages.at(i);
+        if (!message.deleted && message.sentAt > 0 && (first < 0 || message.sentAt < sentAt) &&
+            QDateTime::fromSecsSinceEpoch(message.sentAt).date() == date) {
+            first = i;
+            sentAt = message.sentAt;
+        }
+    }
+    if (first < 0) return false;
+    if (conversationBody_->currentWidget() == mediaPreview_) {
+        previewedFile_ = 0;
+        mediaPreview_->reset();
+    }
+    conversationTabs_->setCurrentIndex(0);
+    conversationBody_->setCurrentWidget(transcript_);
+    jumpToRow(first);
+    return true;
+}
+
+void ChatWindow::jumpToRow(qsizetype row) {
+    if (row < 0 || row >= bodyOffsets_.size()) return;
+    auto cursor = transcript_->textCursor();
+    cursor.setPosition(bodyOffsets_.at(row));
+    transcript_->setTextCursor(cursor);
+    transcript_->ensureCursorVisible();
+    auto* scroll = transcript_->verticalScrollBar();
+    scroll->setValue(scroll->value() + transcript_->cursorRect(cursor).top() - 12);
+    transcript_->setFocus();
+}
+
 void ChatWindow::showSettings() {
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Settings"));
@@ -137,42 +214,44 @@ void ChatWindow::showSettings() {
     addChoice(tr("Theme"), QStringLiteral("settingsTheme"), themeActions_);
     addChoice(tr("Text size"), QStringLiteral("settingsTextSize"), scaleActions_);
     addChoice(tr("Language on next launch"), QStringLiteral("settingsLanguage"), languageActions_);
-    const auto addCheck = [form](QAction* action) {
-        auto* check = new QCheckBox;
-        check->setAccessibleName(action->text());
-        check->setChecked(action->isChecked());
-        QObject::connect(check, &QCheckBox::toggled, action, &QAction::setChecked);
-        auto* label = new QLabel(action->text());
-        label->setWordWrap(true);
-        label->setBuddy(check);
-        form->addRow(label, check);
-        return check;
-    };
-    auto* notifications = addCheck(notificationsAction_);
-    auto* privacy = addCheck(privateNotificationsAction_);
-    privacy->setEnabled(notifications->isChecked());
-    connect(notifications, &QCheckBox::toggled, privacy, &QWidget::setEnabled);
+    if (signedIn_) {
+        const auto addCheck = [form](QAction* action) {
+            auto* check = new QCheckBox;
+            check->setAccessibleName(action->text());
+            check->setChecked(action->isChecked());
+            QObject::connect(check, &QCheckBox::toggled, action, &QAction::setChecked);
+            auto* label = new QLabel(action->text());
+            label->setWordWrap(true);
+            label->setBuddy(check);
+            form->addRow(label, check);
+            return check;
+        };
+        auto* notifications = addCheck(notificationsAction_);
+        auto* privacy = addCheck(privateNotificationsAction_);
+        privacy->setEnabled(notifications->isChecked());
+        connect(notifications, &QCheckBox::toggled, privacy, &QWidget::setEnabled);
 
-    auto* folder = new QPushButton(tr("Choose folder…"));
-    folder->setObjectName(QStringLiteral("settingsDownloadFolder"));
-    auto* path = new QLabel;
-    path->setTextFormat(Qt::PlainText);
-    path->setWordWrap(true);
-    path->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    const auto defaultFolder = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-    path->setText(QSettings().value(QStringLiteral("downloadFolder"), defaultFolder).toString());
-    form->addRow(tr("Save attachments in"), folder);
-    form->addRow(path);
-    auto* fileHelp = new QLabel(tr("Incoming files are held temporarily. You choose which files to save."));
-    fileHelp->setWordWrap(true);
-    form->addRow(fileHelp);
-    connect(folder, &QPushButton::clicked, &dialog, [&dialog, path] {
-        const auto selected = QFileDialog::getExistingDirectory(&dialog, tr("Save attachments in"), path->text());
-        if (!selected.isEmpty()) {
-            QSettings().setValue(QStringLiteral("downloadFolder"), selected);
-            path->setText(selected);
-        }
-    });
+        auto* folder = new QPushButton(tr("Choose folder…"));
+        folder->setObjectName(QStringLiteral("settingsDownloadFolder"));
+        auto* path = new QLabel;
+        path->setTextFormat(Qt::PlainText);
+        path->setWordWrap(true);
+        path->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        const auto defaultFolder = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+        path->setText(QSettings().value(QStringLiteral("downloadFolder"), defaultFolder).toString());
+        form->addRow(tr("Save attachments in"), folder);
+        form->addRow(path);
+        auto* fileHelp = new QLabel(tr("Incoming files are held temporarily. You choose which files to save."));
+        fileHelp->setWordWrap(true);
+        form->addRow(fileHelp);
+        connect(folder, &QPushButton::clicked, &dialog, [&dialog, path] {
+            const auto selected = QFileDialog::getExistingDirectory(&dialog, tr("Save attachments in"), path->text());
+            if (!selected.isEmpty()) {
+                QSettings().setValue(QStringLiteral("downloadFolder"), selected);
+                path->setText(selected);
+            }
+        });
+    }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -281,13 +360,7 @@ void ChatWindow::showChatMenu(const QPoint& point) {
     updateEntry(*chat);
     if (selected == pin) {
         const QSignalBlocker blocker(sidebar_);
-        auto* current = sidebar_->currentItem();
-        auto* moving = sidebar_->takeItem(sidebar_->row(chat->entry));
-        int position = 0;
-        while (position < sidebar_->count() &&
-            chatMarks_.value(sidebar_->item(position)->data(Qt::UserRole).toString()).pinned) ++position;
-        sidebar_->insertItem(position, moving);
-        sidebar_->setCurrentItem(current);
+        sidebar_->sortItems();
     }
     rebuildChatFilters();
     saveChatMarks();
@@ -471,6 +544,7 @@ void ChatWindow::showMessageMenu(const QPoint& position) {
         auto* importance = menu.addMenu(tr("Importance"));
         const auto priorities = priorityLabels();
         for (int level = 1; level <= priorities.size(); ++level) {
+            if (hiddenSavedPresets_.contains(QStringLiteral("p:") + QString::number(level))) continue;
             auto* action = importance->addAction(priorities.at(level - 1), this, [this, id, level] {
                 setMessagePriority(id, level);
             });
@@ -602,6 +676,8 @@ void ChatWindow::saveImportantMarks() {
     QSettings settings;
     settings.setValue(importantMessagesSetting_, stored);
     settings.setValue(importantMessagesSetting_ + QStringLiteral("/folders"), importantFolders_);
+    settings.setValue(importantMessagesSetting_ + QStringLiteral("/order"), savedFolderOrder_);
+    settings.setValue(importantMessagesSetting_ + QStringLiteral("/hiddenPresets"), hiddenSavedPresets_);
 }
 
 void ChatWindow::renderImportantMessages() {
@@ -634,20 +710,112 @@ void ChatWindow::renderImportantMessages() {
             }
             auto* item = new QTreeWidgetItem(group, QStringList{messagePreview(entry->body)});
             item->setData(0, Qt::UserRole, entry->id);
-            item->setToolTip(0, entry->body);
+            item->setToolTip(0, entry->body.toHtmlEscaped());
+            item->setData(0, ChatListItem::titleRole, entry->sender == self_ ? tr("You") : entry->sender);
+            item->setData(0, ChatListItem::avatarRole, entry->sender);
+            item->setData(0, ChatListItem::previewRole, messagePreview(
+                entry->attachmentCaption.isEmpty() ? entry->body : entry->attachmentCaption));
+            if (entry->sentAt > 0) item->setData(0, ChatListItem::timeRole,
+                QLocale().toString(QDateTime::fromSecsSinceEpoch(entry->sentAt), QLocale::ShortFormat));
         }
     };
     const auto labels = priorityLabels();
-    for (int priority = labels.size(); priority > 0; --priority) {
-        addGroup(labels.at(priority - 1), priority, {});
-    }
-    for (const auto& folder : std::as_const(importantFolders_)) {
-        addGroup(folder, 0, folder);
+    for (const auto& key : savedFolderKeys()) {
+        const auto prefix = key.first(2);
+        if (prefix == QStringLiteral("p:")) {
+            const int level = key.mid(2).toInt();
+            addGroup(labels.at(level - 1), level, {});
+        } else {
+            addGroup(key.mid(2), 0, key.mid(2));
+        }
     }
     if (importantMessages_->topLevelItemCount() == 0) {
         auto* empty = new QTreeWidgetItem(importantMessages_, QStringList{tr("No important messages in loaded history.")});
         empty->setFlags(Qt::ItemIsEnabled);
     }
+}
+
+QStringList ChatWindow::savedFolderKeys() const {
+    QStringList available;
+    for (int level = priorityLabels().size(); level > 0; --level) {
+        const auto key = QStringLiteral("p:") + QString::number(level);
+        if (!hiddenSavedPresets_.contains(key)) available.append(key);
+    }
+    for (const auto& folder : importantFolders_) available.append(QStringLiteral("f:") + folder);
+    QStringList ordered;
+    for (const auto& key : savedFolderOrder_) {
+        if (available.removeOne(key)) ordered.append(key);
+    }
+    ordered.append(available);
+    return ordered;
+}
+
+void ChatWindow::arrangeSavedFolders() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Arrange folders"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* list = new QListWidget;
+    layout->addWidget(list, 1);
+    const auto append = [this, list](const QString& key) {
+        const auto name = key.startsWith(QLatin1String("p:"))
+            ? priorityLabels().at(key.mid(2).toInt() - 1) : key.mid(2);
+        auto* item = new QListWidgetItem(name, list);
+        item->setData(Qt::UserRole, key);
+    };
+    for (const auto& key : savedFolderKeys()) append(key);
+
+    auto* tools = new QHBoxLayout;
+    auto* up = new QPushButton(tr("Move up"));
+    auto* down = new QPushButton(tr("Move down"));
+    auto* remove = new QPushButton(tr("Remove folder"));
+    auto* restore = new QPushButton(tr("Restore default folders"));
+    tools->addWidget(up);
+    tools->addWidget(down);
+    tools->addWidget(remove);
+    layout->addLayout(tools);
+    layout->addWidget(restore);
+    const auto move = [list](int direction) {
+        const auto from = list->currentRow();
+        const auto to = from + direction;
+        if (from < 0 || to < 0 || to >= list->count()) return;
+        auto* item = list->takeItem(from);
+        list->insertItem(to, item);
+        list->setCurrentRow(to);
+    };
+    connect(up, &QPushButton::clicked, &dialog, [move] { move(-1); });
+    connect(down, &QPushButton::clicked, &dialog, [move] { move(1); });
+    connect(remove, &QPushButton::clicked, &dialog, [list] {
+        if (list->currentRow() >= 0) delete list->takeItem(list->currentRow());
+    });
+    connect(restore, &QPushButton::clicked, &dialog, [this, list, append] {
+        for (int level = priorityLabels().size(); level > 0; --level) {
+            const auto key = QStringLiteral("p:") + QString::number(level);
+            bool exists = false;
+            for (int i = 0; i < list->count(); ++i) exists |= list->item(i)->data(Qt::UserRole).toString() == key;
+            if (!exists) append(key);
+        }
+    });
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialog.resize(420, 350);
+    if (dialog.exec() != QDialog::Accepted || !signedIn_) return;
+    savedFolderOrder_.clear();
+    for (int i = 0; i < list->count(); ++i) savedFolderOrder_.append(list->item(i)->data(Qt::UserRole).toString());
+    hiddenSavedPresets_.clear();
+    for (int level = 1; level <= priorityLabels().size(); ++level) {
+        const auto key = QStringLiteral("p:") + QString::number(level);
+        if (!savedFolderOrder_.contains(key)) hiddenSavedPresets_.append(key);
+    }
+    importantFolders_.removeIf([this](const QString& name) {
+        return !savedFolderOrder_.contains(QStringLiteral("f:") + name);
+    });
+    messagePriorities_.removeIf([this](QHash<qint64, ImportantMark>::iterator mark) {
+        return !mark.value().folder.isEmpty() && !importantFolders_.contains(mark.value().folder);
+    });
+    saveImportantMarks();
+    renderImportantMessages();
 }
 
 void ChatWindow::chooseUserToBlock() {
@@ -712,40 +880,47 @@ void ChatWindow::showNames(const QString& title, const QStringList& names) {
     dialog.exec();
 }
 
-void ChatWindow::showTimerOptions() {
+void ChatWindow::showTimerOptions(bool wholeChat) {
     const auto key = activeChat_;
     const auto chat = chats_.constFind(key);
     if (chat == chats_.cend() || !connection_.supportsRoomActions()) return;
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Message timer"));
+    dialog.setWindowTitle(wholeChat ? tr("Chat timer") : tr("Timer for next message…"));
     auto* layout = new QFormLayout(&dialog);
-    auto* scope = new QComboBox;
-    scope->addItems({tr("Next text message"), tr("Entire chat")});
-    layout->addRow(tr("Apply to"), scope);
+    auto* duration = new QComboBox;
+    duration->addItem(wholeChat ? tr("Off") : tr("Use chat timer"), wholeChat ? 0 : -1);
+    if (!wholeChat) duration->addItem(tr("Off"), 0);
+    for (int seconds : {10, 30, 60, 300, 3600, 86400}) {
+        duration->addItem(tr("%1 seconds").arg(seconds), seconds);
+    }
+    duration->addItem(tr("Custom…"), -2);
+    layout->addRow(tr("Delete after sending"), duration);
     auto* seconds = new QSpinBox;
-    seconds->setRange(0, 86400);
+    seconds->setRange(1, 86400);
     seconds->setSuffix(tr(" s"));
-    seconds->setSpecialValueText(tr("Off"));
-    const int next = chat->sendTimer >= 0 ? chat->sendTimer : chat->sharedTimer;
-    const int shared = chat->sharedTimer;
-    seconds->setValue(next);
-    connect(scope, &QComboBox::currentIndexChanged, &dialog, [seconds, next, shared](int index) {
-        seconds->setValue(index == 0 ? next : shared);
-    });
-    layout->addRow(tr("Delete after sending"), seconds);
+    layout->addRow(tr("Seconds"), seconds);
+    const int current = wholeChat ? chat->sharedTimer : chat->sendTimer;
+    const auto preset = duration->findData(current);
+    duration->setCurrentIndex(preset >= 0 ? preset : duration->count() - 1);
+    seconds->setValue(qMax(1, current));
+    const auto toggle = [layout, duration, seconds] { layout->setRowVisible(seconds, duration->currentData().toInt() == -2); };
+    connect(duration, &QComboBox::currentIndexChanged, &dialog, toggle);
+    toggle();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     layout->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted || !signedIn_ || !chats_.contains(key)) return;
     auto& target = chats_[key];
-    if (scope->currentIndex() == 0) {
-        target.sendTimer = seconds->value();
+    const int selected = duration->currentData().toInt();
+    const int value = selected == -2 ? seconds->value() : selected;
+    if (!wholeChat) {
+        target.sendTimer = value;
         refreshControls();
     } else {
-        auto command = QByteArray(target.room ? "CHAT_TTL ROOM " : "CHAT_TTL USER ") +
-            target.name.toLatin1() + ' ' + QByteArray::number(seconds->value());
-        request(command, {Command::chatTimer, key, {}, 0});
+        const auto command = QByteArray(target.room ? "CHAT_TTL ROOM " : "CHAT_TTL USER ") +
+            target.name.toLatin1() + ' ' + QByteArray::number(value);
+        request(command, {Command::chatTimer, key, QStringLiteral("set"), 0});
     }
 }
 

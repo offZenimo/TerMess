@@ -13,6 +13,7 @@
 
 class MediaPreview;
 class VoiceRecorder;
+class QDate;
 class QAction;
 class QActionGroup;
 class QCheckBox;
@@ -65,6 +66,7 @@ private:
         QList<int> pollVotes{};
         int ownVote = -1;
         bool system = false;
+        quint64 attachmentGroup = 0;
     };
 
     struct Conversation {
@@ -77,6 +79,7 @@ private:
         qint64 replyTo = 0;
         bool historyLoaded = false;
         unsigned unread = 0;
+        qint64 lastActivity = 0;
         qsizetype firstUnreadRow = -1;
         QSet<qint64> unreadReactions;
         int sendTimer = -1;
@@ -103,7 +106,7 @@ private:
     static constexpr int messageIdProperty = QTextFormat::UserProperty + 1;
     static constexpr int messageRowProperty = QTextFormat::UserProperty + 2;
 
-    enum class Command { none, send, join, leave, history, read, pin, unpin, react, forward, remove,
+    enum class Command { none, send, join, leave, history, historyDay, read, pin, unpin, react, forward, remove,
                          block, unblock, blockedList, roomMembers, readers, chatTimer, pollCreate, pollVote };
     struct Request {
         Command command = Command::none;
@@ -118,6 +121,10 @@ private:
     QWidget* buildPinnedBar();
     void buildMenus();
     void showSettings();
+    void showCalendar();
+    bool jumpToDate(const QDate& date);
+    void finishDayHistory();
+    void jumpToRow(qsizetype row);
     void setupTray();
     void syncTray();
     void notifyIncoming(const QString& key, const QString& summary, qint64 reactionId = 0);
@@ -133,7 +140,7 @@ private:
     void addChat(bool room);
     void leaveRoom();
     void showNames(const QString& title, const QStringList& names);
-    void showTimerOptions();
+    void showTimerOptions(bool wholeChat);
     void createPoll();
     void showPoll(qint64 id);
     void chooseChat();
@@ -157,6 +164,8 @@ private:
     void setMessagePriority(qint64 id, int priority, const QString& folder = {});
     void saveImportantMarks();
     void renderImportantMessages();
+    QStringList savedFolderKeys() const;
+    void arrangeSavedFolders();
     void showPinnedMessages();
     QList<const Message*> pinnedByDate(const Conversation& chat) const;
     void updatePinnedPreview(const Conversation* chat);
@@ -200,6 +209,7 @@ private:
     QHash<QString, Conversation> chats_;
     QList<Message> history_;
     QList<int> bodyOffsets_;
+    QHash<qint64, int> reactionOffsets_;
     QList<SearchMatch> searchMatches_;
     int activeSearchMatch_ = -1;
     qint64 pinnedPreviewId_ = 0;
@@ -211,6 +221,8 @@ private:
     QSet<qint64> hiddenMessages_;
     QHash<qint64, ImportantMark> messagePriorities_;
     QStringList importantFolders_;
+    QStringList savedFolderOrder_;
+    QStringList hiddenSavedPresets_;
     QHash<QString, ChatMark> chatMarks_;
     QStringList chatFolders_;
     QStringList blockedUsers_;
@@ -219,6 +231,7 @@ private:
     QString attachmentBatchChat_;
     QString attachmentBatchCaption_;
     QStringList attachmentBatch_;
+    quint64 attachmentGroup_ = 0;
     bool stopAttachmentBatch_ = false;
     Request pending_;
     bool account_ = false;
@@ -255,12 +268,19 @@ private:
     QAction* notificationsAction_;
     QAction* privateNotificationsAction_;
     QAction* newPollAction_;
+    QAction* messageTimerAction_;
+    QPushButton* composerOptions_;
     QSystemTrayIcon* tray_ = nullptr;
     QString notificationChat_;
     qint64 notificationReaction_ = 0;
     QPushButton* unreadMessagesButton_;
     QPushButton* unreadReactionsButton_;
     QLabel* chatTitle_;
+    QLabel* chatAvatar_;
+    QLabel* ownAvatar_;
+    QWidget* workspaceToolbar_;
+    QPushButton* workspaceMenuButton_;
+    QPushButton* sidebarMenuButton_;
     QTabBar* conversationTabs_;
     QStackedWidget* conversationBody_;
     MediaPreview* mediaPreview_;
@@ -270,6 +290,7 @@ private:
     QTreeWidget* importantMessages_;
     QComboBox* importantSort_;
     QPushButton* findButton_;
+    QPushButton* calendarButton_;
     QPushButton* chatOptions_;
     QAction* roomMembers_;
     QAction* timerOptions_;

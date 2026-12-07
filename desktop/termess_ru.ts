@@ -1011,6 +1011,106 @@ In View, you can hide the text of messages in system notifications.</source>
             <source>Voice</source>
             <translation>Голос</translation>
         </message>
+        <message>
+            <source>Calendar</source>
+            <translation>Календарь</translation>
+        </message>
+        <message>
+            <source>Jump to date</source>
+            <translation>Перейти к дате</translation>
+        </message>
+        <message>
+            <source>Go to date</source>
+            <translation>Перейти</translation>
+        </message>
+        <message>
+            <source>Today</source>
+            <translation>Сегодня</translation>
+        </message>
+        <message>
+            <source>Application menu</source>
+            <translation>Меню приложения</translation>
+        </message>
+        <message>
+            <source>No messages on this date.</source>
+            <translation>За эту дату сообщений нет.</translation>
+        </message>
+        <message>
+            <source>This server cannot load history by date.</source>
+            <translation>Сервер не поддерживает загрузку сообщений по дате.</translation>
+        </message>
+        <message>
+            <source>Saved</source>
+            <translation>Сохранённое</translation>
+        </message>
+        <message>
+            <source>Arrange folders…</source>
+            <translation>Порядок папок…</translation>
+        </message>
+        <message>
+            <source>Arrange folders</source>
+            <translation>Порядок папок</translation>
+        </message>
+        <message>
+            <source>Move up</source>
+            <translation>Выше</translation>
+        </message>
+        <message>
+            <source>Move down</source>
+            <translation>Ниже</translation>
+        </message>
+        <message>
+            <source>Remove folder</source>
+            <translation>Удалить папку</translation>
+        </message>
+        <message>
+            <source>Restore default folders</source>
+            <translation>Вернуть стандартные папки</translation>
+        </message>
+        <message>
+            <source>Message options</source>
+            <translation>Действия с сообщением</translation>
+        </message>
+        <message>
+            <source>Chat timer · %1 s</source>
+            <translation>Таймер чата · %1 с</translation>
+        </message>
+        <message>
+            <source>Chat timer</source>
+            <translation>Таймер чата</translation>
+        </message>
+        <message>
+            <source>Chat timer enabled · %1 s</source>
+            <translation>Таймер чата включён · %1 с</translation>
+        </message>
+        <message>
+            <source>Chat timer disabled</source>
+            <translation>Таймер чата выключен</translation>
+        </message>
+        <message>
+            <source>Timer for next message…</source>
+            <translation>Таймер следующего сообщения…</translation>
+        </message>
+        <message>
+            <source>Next message · %1 s</source>
+            <translation>Следующее сообщение · %1 с</translation>
+        </message>
+        <message>
+            <source>Use chat timer</source>
+            <translation>По таймеру чата</translation>
+        </message>
+        <message>
+            <source>Custom…</source>
+            <translation>Другое время…</translation>
+        </message>
+        <message>
+            <source>%1 seconds</source>
+            <translation>%1 с</translation>
+        </message>
+        <message>
+            <source>Seconds</source>
+            <translation>Секунды</translation>
+        </message>
 </context>
     <context>
         <name>ServerConnection</name>
@@ -1341,6 +1441,10 @@ In View, you can hide the text of messages in system notifications.</source>
         <message>
             <source>Could not save the recording.</source>
             <translation>Не удалось сохранить запись.</translation>
+        </message>
+        <message>
+            <source>No microphone was found. Check the system recording device.</source>
+            <translation>Микрофон не найден. Проверьте устройство записи в настройках системы.</translation>
         </message>
     </context>
 </TS>

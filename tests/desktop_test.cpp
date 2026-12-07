@@ -9,6 +9,8 @@
 #include <QClipboard>
 #include <QDialog>
 #include <QBuffer>
+#include <QCalendarWidget>
+#include <QDate>
 #include <QDragEnterEvent>
 #include <QDir>
 #include <QFileDialog>
@@ -201,8 +203,8 @@ void DesktopTest::acknowledgesArrivalAndReadsOnlyVisibleMessages() {
     auto* peer = server.nextPendingConnection();
     QTRY_VERIFY(peer->canReadLine());
     QCOMPARE(peer->readLine(), QByteArray("NAME alice\n"));
-    peer->write("OK NAME\nOK CAPS FILES\nOK CAPS CHAT_ACTIONS\nOK CAPS CHAT_ACTIONS2\nOK CAPS FILES2\nOK CAPS CHAT_ACTIONS3\n");
-    for (const auto* capability : {"CAPS FILES\n", "CAPS CHAT_ACTIONS\n", "CAPS CHAT_ACTIONS2\n", "CAPS FILES2\n", "CAPS CHAT_ACTIONS3\n"}) {
+    peer->write("OK NAME\nOK CAPS FILES\nOK CAPS CHAT_ACTIONS\nOK CAPS CHAT_ACTIONS2\nOK CAPS FILES2\nOK CAPS CHAT_ACTIONS3\nOK CAPS FILE_BATCH\n");
+    for (const auto* capability : {"CAPS FILES\n", "CAPS CHAT_ACTIONS\n", "CAPS CHAT_ACTIONS2\n", "CAPS FILES2\n", "CAPS CHAT_ACTIONS3\n", "CAPS FILE_BATCH\n"}) {
         QTRY_VERIFY(peer->canReadLine());
         QCOMPARE(peer->readLine(), QByteArray(capability));
     }
@@ -277,13 +279,15 @@ void DesktopTest::receivesFragmentedFramesAndRejectsOversizedResponse() {
     QCOMPARE(peer->readLine(), QByteArray("CAPS FILES2\n"));
     QTRY_VERIFY(peer->canReadLine());
     QCOMPARE(peer->readLine(), QByteArray("CAPS CHAT_ACTIONS3\n"));
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("CAPS FILE_BATCH\n"));
 
     QVERIFY(!connection.send("POST room text\nQUIT"));
     QVERIFY(connection.send("SEND2 bob hello"));
     QTRY_VERIFY(peer->canReadLine());
     QCOMPARE(peer->readLine(), QByteArray("SEND2 bob hello\n"));
 
-    peer->write(" bob second\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\n");
+    peer->write(" bob second\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\nERR UNKNOWN_COMMAND\n");
     QTRY_COMPARE(frames.size(), 2);
     QCOMPARE(frames.at(1).at(0).toByteArray(), QByteArray("MSG bob second"));
     peer->write(QByteArray(4096, 'x'));
@@ -509,7 +513,7 @@ void DesktopTest::chatsWithExistingServer() {
     sendMessage(alice, caption);
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("данные.bin")));
     QVERIFY(bobsTranscript->toPlainText().contains(caption));
-    QTRY_COMPARE(attach->text(), QStringLiteral("Attach file…"));
+    QTRY_COMPARE(attach->accessibleName(), QStringLiteral("Attach file…"));
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, QStringLiteral("данные.bin"), QStringLiteral("Pin message")));
     QTRY_COMPARE(widget<QPushButton>(alice, "pinnedPreview")->text(), caption);
@@ -551,9 +555,11 @@ void DesktopTest::chatsWithExistingServer() {
     QApplication::sendEvent(&alice, &drop);
     QVERIFY(drop.isAccepted());
     QCOMPARE(attachmentDraft->count(), 2);
-    widget<QPushButton>(alice, "sendButton")->click();
+    const auto batchCaption = QStringLiteral("Caption shared by two files");
+    sendMessage(alice, batchCaption);
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("данные.bin")));
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("second.bin")));
+    QTRY_COMPARE(bobsTranscript->toPlainText().count(batchCaption), 1);
 
     auto* disconnect = bob.findChild<QAction*>(QStringLiteral("disconnectAction"));
     QVERIFY(disconnect);
@@ -563,6 +569,19 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(widget<QPushButton>(restored, "newChat")->isVisible());
     openDialog(restored, "newChat", QStringLiteral("alice"));
     QTRY_VERIFY(widget<QTextEdit>(restored, "transcript")->toPlainText().contains(text));
+    auto* calendar = widget<QPushButton>(restored, "chatCalendar");
+    QTRY_VERIFY(calendar->isEnabled());
+    QTimer::singleShot(0, &restored, [] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!dialog) return;
+        auto* dates = dialog->findChild<QCalendarWidget*>(QStringLiteral("messageCalendar"));
+        if (!dates) { dialog->reject(); return; }
+        dates->setSelectedDate(QDate::currentDate());
+        dialog->accept();
+    });
+    calendar->click();
+    QTRY_VERIFY(calendar->isEnabled());
+    QVERIFY(widget<QTextEdit>(restored, "transcript")->textCursor().block().text().contains(text));
     QVERIFY(!widget<QTextEdit>(restored, "transcript")->toPlainText().contains(QStringLiteral("данные.bin")));
     QTRY_VERIFY(widget<QPushButton>(restored, "pinnedMessages")->isVisible());
     widget<QTabBar>(restored, "conversationTabs")->setCurrentIndex(1);
