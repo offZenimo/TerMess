@@ -277,6 +277,19 @@ void ConversationView::paintEvent(QPaintEvent* event) {
                 tail.closeSubpath();
                 painter.drawPath(tail);
             }
+            for (auto part = block; part.isValid(); part = part.next()) {
+                const auto partFormat = part.blockFormat();
+                if (part != block && partFormat.boolProperty(bubbleStart)) break;
+                if (partFormat.boolProperty(replyCard)) {
+                    const auto quote = layout->blockBoundingRect(part).translated(0, -bars->value());
+                    const QRectF box(bubble.left() + 5, quote.top() - 3, bubble.width() - 10, quote.height() + 6);
+                    painter.setBrush(qApp->palette().alternateBase());
+                    painter.drawRoundedRect(box, 6, 6);
+                    painter.setBrush(palette().link());
+                    painter.drawRoundedRect(QRectF(box.left() + 2, box.top() + 3, 3, box.height() - 6), 1.5, 1.5);
+                }
+                if (part == last) break;
+            }
             const auto name = format.stringProperty(avatar);
             if (!name.isEmpty() && !own) {
                 painter.drawPixmap(static_cast<int>(x) - 56, static_cast<int>(bottom) - 29,

@@ -540,8 +540,11 @@ void ChatWindow::showMessageMenu(const QPoint& position) {
         });
         if (message->sender != self_ && pending_.command == Command::none &&
             protocol::isValidName(message->sender.toStdString())) {
-            menu.addAction(tr("Block %1…").arg(message->sender), this, [this, name = message->sender] {
-                blockUser(name);
+            const auto name = message->sender;
+            const bool blocked = blockedUsers_.contains(name);
+            menu.addAction(blocked ? tr("Unblock %1").arg(name) : tr("Block %1…").arg(name), this, [this, name, blocked] {
+                if (blocked) request("UNBLOCK " + name.toLatin1(), {Command::unblock, {}, name});
+                else blockUser(name);
             });
         }
     }
@@ -1071,18 +1074,21 @@ void ChatWindow::forwardMessage(qint64 id, quint64 attachmentId) {
     form->addRow(tr("Recipient nickname"), recipientInput);
     auto* recipients = new QComboBox;
     recipients->addItem(tr("Choose an existing chat"));
-    QStringList names;
-    for (const auto& chat : std::as_const(chats_)) {
-        if (!chat.room) names.append(chat.name);
+    QStringList targets;
+    for (auto chat = chats_.cbegin(); chat != chats_.cend(); ++chat) {
+        if (!chat->room || connection_.supportsRoomActions()) targets.append(chat.key());
     }
-    names.sort(Qt::CaseInsensitive);
-    for (const auto& name : names) {
+    targets.sort(Qt::CaseInsensitive);
+    for (const auto& target : targets) {
+        const auto name = target.mid(1);
         const auto display = displayName(name);
-        recipients->addItem(display == name ? name : tr("%1 (@%2)").arg(display, name), name);
+        recipients->addItem(target.startsWith(QLatin1Char('#')) ? QStringLiteral("# ") + name :
+            display == name ? name : tr("%1 (@%2)").arg(display, name), target);
     }
-    if (!names.isEmpty()) form->addRow(tr("Existing chat"), recipients);
+    if (!targets.isEmpty()) form->addRow(tr("Existing chat"), recipients);
     connect(recipients, &QComboBox::activated, recipientInput, [recipients, recipientInput](int index) {
-        if (index > 0) recipientInput->setText(recipients->itemData(index).toString());
+        recipientInput->setEnabled(index == 0);
+        if (index > 0) recipientInput->setText(recipients->itemData(index).toString().mid(1));
     });
     auto* attribution = new QCheckBox(tr("Show original author"), &dialog);
     attribution->setObjectName(QStringLiteral("forwardAttribution"));
@@ -1103,12 +1109,15 @@ void ChatWindow::forwardMessage(qint64 id, quint64 attachmentId) {
     if (dialog.exec() != QDialog::Accepted || !signedIn_) {
         return;
     }
-    const auto recipient = recipientInput->text().trimmed();
+    const auto selected = recipients->currentData().toString();
+    const auto recipient = selected.isEmpty() ? recipientInput->text().trimmed() : selected.mid(1);
+    const bool room = selected.startsWith(QLatin1Char('#'));
     if (!protocol::isValidName(recipient.toUtf8().toStdString())) {
         feedback_->setText(tr("Use 1–24 Latin letters, digits or underscores."));
         return;
     }
-    const auto target = ensureChat(recipient, false);
+    if (room && !chats_.contains(selected)) return;
+    const auto target = room ? selected : ensureChat(recipient, false);
     if (attachmentId != 0) {
         selectChat(target);
         attachments_.forwardFile(attachmentId, target);
@@ -1117,7 +1126,7 @@ void ChatWindow::forwardMessage(qint64 id, quint64 attachmentId) {
     if (!connection_.supportsChatActions() || pending_.command != Command::none) {
         return;
     }
-    auto wire = "FORWARD " + recipient.toLatin1() + ' ' + QByteArray::number(id);
+    auto wire = QByteArray(room ? "FORWARD_ROOM " : "FORWARD ") + recipient.toLatin1() + ' ' + QByteArray::number(id);
     if (!attribution->isChecked() && connection_.supportsExtendedChatActions()) {
         wire += " anonymous";
     }

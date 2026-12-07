@@ -1,4 +1,7 @@
 #include "local_room.hpp"
+#ifdef TERMESS_EMBEDDED_ROOM
+#include "local_room_server.hpp"
+#endif
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -89,10 +92,7 @@ LocalRoom::LocalRoom(QObject* parent) : QObject(parent), timer_(new QTimer(this)
         if (!startingServer_ || ready_) return;
         output_ += bytes;
         if (!output_.contains("Listening on ")) return;
-        timer_->stop();
-        ready_ = true;
-        responder_.bind(QHostAddress::AnyIPv4, discoveryPort, QUdpSocket::DontShareAddress);
-        emit started();
+        publish();
     });
     connect(&responder_, &QUdpSocket::readyRead, this, [this] {
         while (responder_.hasPendingDatagrams()) {
@@ -110,6 +110,13 @@ LocalRoom::LocalRoom(QObject* parent) : QObject(parent), timer_(new QTimer(this)
 }
 
 LocalRoom::~LocalRoom() { stop(); }
+
+void LocalRoom::publish() {
+    timer_->stop();
+    ready_ = true;
+    responder_.bind(QHostAddress::AnyIPv4, discoveryPort, QUdpSocket::DontShareAddress);
+    emit started();
+}
 
 QList<QHostAddress> LocalRoom::localAddresses() {
     QList<QHostAddress> result;
@@ -138,8 +145,27 @@ QString LocalRoom::serverExecutable() {
 }
 
 void LocalRoom::host(const QHostAddress& address, const QString& nickname) {
+    if (embedded_ || credentials_ || !localAddresses().contains(address)) {
+        emit problem(tr("The selected Wi-Fi address is no longer available."));
+        return;
+    }
+    QByteArray secret;
+    for (int i = 0; i < 6; ++i) {
+        const auto word = QRandomGenerator::system()->generate();
+        secret.append(reinterpret_cast<const char*>(&word), sizeof(word));
+    }
+    nickname_ = nickname;
+#ifdef TERMESS_EMBEDDED_ROOM
+    embedded_ = new LocalRoomServer(this);
+    if (!embedded_->listen(address, secret)) {
+        fail(tr("Could not start TLS on the selected network."));
+        return;
+    }
+    invitation_ = {address, embedded_->port(), embedded_->fingerprint(), secret};
+    publish();
+    return;
+#endif
     const auto openssl = QStandardPaths::findExecutable(QStringLiteral("openssl"));
-    if (credentials_ || !localAddresses().contains(address)) return;
     if (openssl.isEmpty() || serverExecutable().isEmpty()) {
         emit problem(tr("Hosting requires termess-server and OpenSSL on this computer."));
         return;
@@ -149,14 +175,8 @@ void LocalRoom::host(const QHostAddress& address, const QString& nickname) {
         emit problem(tr("Could not open a port on the selected network."));
         return;
     }
-    QByteArray secret;
-    for (int i = 0; i < 6; ++i) {
-        const auto word = QRandomGenerator::system()->generate();
-        secret.append(reinterpret_cast<const char*>(&word), sizeof(word));
-    }
     invitation_ = {address, freePort.serverPort(), {}, secret};
     freePort.close();
-    nickname_ = nickname;
     credentials_ = std::make_unique<QTemporaryDir>();
     if (!credentials_->isValid()) {
         fail(tr("Could not create a temporary folder for the room."));
@@ -187,6 +207,10 @@ void LocalRoom::stop() {
     ready_ = false;
     startingServer_ = false;
     invitation_ = {};
+#ifdef TERMESS_EMBEDDED_ROOM
+    delete embedded_;
+    embedded_ = nullptr;
+#endif
     auto temporary = std::move(credentials_);
     if (process_.state() != QProcess::NotRunning) {
         process_.kill();

@@ -209,7 +209,7 @@ ChatWindow::ChatWindow() : localRoom_(new LocalRoom(this)) {
     });
     connect(&connection_, &ServerConnection::closed, this, [this](const QString& reason) {
         if (signedIn_ || !connect_->isEnabled()) {
-            endSession(reason);
+            endSession(signedIn_ && localRoomSession_ ? tr("Disconnected from the Wi-Fi room.") : reason);
         }
     });
     connect(&connection_, &ServerConnection::signedIn, this, [this] {
@@ -232,7 +232,7 @@ ChatWindow::ChatWindow() : localRoom_(new LocalRoom(this)) {
         feedback_->clear();
         if (account_ && pending_.command == Command::none) {
             profileLookups_.insert(self_);
-            request("PROFILE", {Command::profileRead, self_});
+            requestProfile(self_);
         }
         if (joiningLocalRoom_) request("JOIN local", {Command::join, QStringLiteral("#local")});
         newChat_->setFocus(Qt::OtherFocusReason);
@@ -464,6 +464,7 @@ QWidget* ChatWindow::buildChats() {
     header->setContentsMargins(18, 9, 14, 9);
     header->setSpacing(10);
     chatAvatar_ = new QLabel;
+    chatAvatar_->setObjectName(QStringLiteral("chatAvatar"));
 
     header->addWidget(chatAvatar_);
     chatTitle_ = new QLabel;
@@ -1219,6 +1220,10 @@ void ChatWindow::refreshActivityButtons() {
 
 void ChatWindow::updateNetworkMode(ServerConnection::Mode mode) {
     using Mode = ServerConnection::Mode;
+    if (localRoomSession_ && mode != Mode::offline && mode != Mode::connecting) {
+        networkMode_->setText(tr("Wi-Fi · Local room"));
+        return;
+    }
     switch (mode) {
     case Mode::offline:
         networkMode_->setText(tr("Disconnected"));
@@ -1402,11 +1407,15 @@ void ChatWindow::startSession() {
 void ChatWindow::endSession(const QString& reason) {
     signedIn_ = false;
     joiningLocalRoom_ = false;
+    localRoomSession_ = false;
     localRoom_->stop();
     ++profileSession_;
     profiles_.clear();
     profileLookups_.clear();
     profileUpdates_.clear();
+    profileFields_.clear();
+    profileImage_.clear();
+    extendedProfile_ = true;
     for (auto* reply : avatarNetwork_.findChildren<QNetworkReply*>()) reply->abort();
     accountLabel_->clear();
     accountLabel_->hide();
@@ -1845,7 +1854,7 @@ void ChatWindow::runChatRequests() {
     }
     if (signedIn_ && account_ && pending_.command == Command::none && !profileLookups_.contains(self_)) {
         profileLookups_.insert(self_);
-        if (request("PROFILE", {Command::profileRead, self_})) return;
+        if (requestProfile(self_)) return;
     }
     if (signedIn_ && account_ && pending_.command == Command::none &&
         connection_.supportsChatActions() && !blockedListLoaded_) {
@@ -1865,7 +1874,7 @@ void ChatWindow::runChatRequests() {
     }
     if (account_ && !chat->room && !profileLookups_.contains(chat->name)) {
         profileLookups_.insert(chat->name);
-        if (request("PROFILE " + chat->name.toLatin1(), {Command::profileRead, chat->name})) return;
+        if (requestProfile(chat->name)) return;
     }
     if (account_ && !chat->room && !chat->historyLoaded) {
         history_.clear();
@@ -2157,6 +2166,13 @@ void ChatWindow::handleResponse(const QByteArray& line) {
     const auto command = takeField(fields);
     if (command == "ERR") {
         if (pending_.command == Command::profileRead) {
+            if (pending_.messageId == 1 && fields == "UNKNOWN_COMMAND") {
+                const auto previous = std::exchange(pending_, {});
+                requestTimer_.stop();
+                extendedProfile_ = false;
+                if (!requestProfile(previous.chat, previous.body)) finishRequest();
+                return;
+            }
             const auto open = pending_.body == QStringLiteral("open");
             const auto nickname = pending_.chat;
             finishRequest();
@@ -2271,12 +2287,19 @@ void ChatWindow::handleResponse(const QByteArray& line) {
             }
         }
     } else if (command == "PROFILE" && pending_.command == Command::profileRead) {
-        receiveProfile(fields);
+        if (pending_.messageId == 1) profileFields_ = fields;
+        else receiveProfile(fields);
+    } else if (pending_.command == Command::profileRead && pending_.messageId == 1 &&
+               command == "PROFILE_IMAGE" &&
+               profileImage_.size() + fields.size() <= qsizetype(protocol::maxAvatarBase64Bytes)) {
+        profileImage_.append(fields);
+    } else if (pending_.command == Command::profileRead && line == "OK PROFILE2") {
+        receiveProfile(std::exchange(profileFields_, {}));
     } else if (line == "OK SETPROFILE" && pending_.command == Command::profileSave) {
         requestTimer_.stop();
         pending_ = {};
         if (!sendProfileUpdate()) {
-            request("PROFILE", {Command::profileRead, self_, QStringLiteral("saved")});
+            requestProfile(self_, QStringLiteral("saved"));
         }
     } else if (command == "TIMER") {
         const auto kind = takeField(fields);
@@ -2368,6 +2391,17 @@ void ChatWindow::handleResponse(const QByteArray& line) {
         finishRequest();
     } else if (command == "DETAIL") {
         applyMessageDetails(fields);
+    } else if (command == "ROOM_FORWARD") {
+        const auto id = takeField(fields).toLongLong();
+        if (auto* message = findMessage(id)) {
+            const auto source = QString::fromLatin1(fields);
+            message->forwardedAnonymously = fields == QByteArrayView(protocol::anonymousForward.data(),
+                protocol::anonymousForward.size());
+            if (!message->forwardedAnonymously && validName(source)) message->forwardedFrom = source;
+            renderChat();
+        }
+    } else if (line == "OK POST_FORWARD " + pending_.chat.mid(1).toLatin1() && pending_.command == Command::forward) {
+        finishRequest();
     } else if (command == "FORWARDED" && pending_.command == Command::forward) {
         const auto id = takeField(fields).toLongLong();
         if (id != 0) {
@@ -2608,6 +2642,7 @@ void ChatWindow::renderChat(bool scrollToEnd) {
             header.setProperty(ConversationView::bubbleStart, !message.system);
             header.setProperty(ConversationView::outgoing, own);
             header.setProperty(ConversationView::avatar, own ? QString{} : displayName(message.sender));
+            header.clearProperty(ConversationView::replyCard);
             header.setProperty(ConversationView::picture, own ? QPixmap{} : avatarPhoto(message.sender));
             header.setAlignment(message.system ? Qt::AlignHCenter : own ? Qt::AlignRight : Qt::AlignLeft);
             header.setProperty(messageIdProperty, message.id);
@@ -2617,16 +2652,29 @@ void ChatWindow::renderChat(bool scrollToEnd) {
             cursor.setBlockFormat(header);
             if (chat->room && !own && !message.system) cursor.insertText(displayName(message.sender), author);
             if (message.replyTo != 0 && !message.deleted) {
-                if (!cursor.atBlockStart()) cursor.insertText(QStringLiteral("   "), normal);
+                auto quote = header;
+                quote.setProperty(ConversationView::replyCard, true);
+                if (!cursor.atBlockStart()) {
+                    quote.setProperty(ConversationView::bubbleStart, false);
+                    quote.setTopMargin(8);
+                    cursor.insertBlock(quote, normal);
+                } else {
+                    cursor.setBlockFormat(quote);
+                }
                 auto link = muted;
                 link.setAnchor(true);
                 link.setAnchorHref(QStringLiteral("termess-reply:%1").arg(message.replyTo));
                 link.setForeground(palette().link());
-                link.setBackground(palette().alternateBase());
-                link.setFontUnderline(true);
+                link.setToolTip(tr("Go to message"));
                 cursor.insertText(replySummary(message.replyTo), link);
             }
             if (!message.forwardedFrom.isEmpty() && !message.deleted) {
+                if (!cursor.atBlockStart()) {
+                    auto attribution = header;
+                    attribution.setProperty(ConversationView::bubbleStart, false);
+                    attribution.setTopMargin(7);
+                    cursor.insertBlock(attribution, normal);
+                }
                 cursor.insertText(tr(" ↪ Forwarded from "), muted);
                 auto link = author;
                 link.setAnchor(true);

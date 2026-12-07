@@ -1,3 +1,6 @@
+#ifdef TERMESS_EMBEDDED_ROOM
+#include "local_room_server.hpp"
+#endif
 #include "appearance.hpp"
 #include "chat_window.hpp"
 #include "media_preview.hpp"
@@ -42,6 +45,7 @@
 #include <QUrl>
 
 #include <functional>
+#include <algorithm>
 
 namespace {
 
@@ -150,6 +154,9 @@ class DesktopTest final : public QObject {
 
 private slots:
     void receivesFragmentedFramesAndRejectsOversizedResponse();
+#ifdef TERMESS_EMBEDDED_ROOM
+    void embeddedRoomRequiresInvitationAndRelaysMessages();
+#endif
     void clientShowsSignInErrorAndCanRetry();
     void loadsBundledReactionFont();
     void previewsCachedImageAtOriginalResolution();
@@ -157,6 +164,48 @@ private slots:
     void acknowledgesArrivalAndReadsOnlyVisibleMessages();
     void chatsWithExistingServer();
 };
+
+#ifdef TERMESS_EMBEDDED_ROOM
+void DesktopTest::embeddedRoomRequiresInvitationAndRelaysMessages() {
+    if (!QSslSocket::supportsSsl()) QSKIP("No TLS backend is available.");
+    QHostAddress address(QHostAddress::LocalHost);
+    const QByteArray secret(24, 'a');
+    LocalRoomServer room(nullptr);
+    QVERIFY(room.listen(address, secret));
+
+    ServerConnection wrong;
+    QSignalSpy rejected(&wrong, &ServerConnection::closed);
+    QSignalSpy unauthorized(&wrong, &ServerConnection::signedIn);
+    wrong.open(address, room.port(), "wrong", {}, QByteArray(32, 'b'), secret);
+    QTRY_COMPARE(rejected.size(), 1);
+    QCOMPARE(unauthorized.size(), 0);
+    wrong.open(address, room.port(), "wrong", {}, room.fingerprint(), QByteArray(24, 'b'));
+    QTRY_COMPARE(rejected.size(), 2);
+    QCOMPARE(unauthorized.size(), 0);
+
+    ServerConnection alice;
+    ServerConnection bob;
+    QSignalSpy aliceSignIn(&alice, &ServerConnection::signedIn);
+    QSignalSpy bobSignIn(&bob, &ServerConnection::signedIn);
+    QSignalSpy aliceMessages(&alice, &ServerConnection::response);
+    QSignalSpy bobMessages(&bob, &ServerConnection::response);
+    alice.open(address, room.port(), "alice", {}, room.fingerprint(), secret);
+    bob.open(address, room.port(), "bob", {}, room.fingerprint(), secret);
+    QTRY_COMPARE(aliceSignIn.size(), 1);
+    QTRY_COMPARE(bobSignIn.size(), 1);
+    QVERIFY(alice.send("JOIN local"));
+    QVERIFY(bob.send("JOIN local"));
+    const auto contains = [](const QSignalSpy& messages, const QByteArray& ending) {
+        return std::any_of(messages.cbegin(), messages.cend(), [&ending](const QList<QVariant>& frame) {
+            return frame.first().toByteArray().endsWith(ending);
+        });
+    };
+    QTRY_VERIFY(contains(aliceMessages, "OK JOIN local"));
+    QTRY_VERIFY(contains(bobMessages, "OK JOIN local"));
+    QVERIFY(alice.send("POST2 local 0 Wi-Fi test"));
+    QTRY_VERIFY(contains(bobMessages, "Wi-Fi test"));
+}
+#endif
 
 void DesktopTest::loadsBundledReactionFont() {
     QCOMPARE(reactionFontFamily(), QStringLiteral("TerMess Reactions"));
@@ -407,6 +456,10 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(widget<QPushButton>(alice, "newChat")->isEnabled());
     auto* ownProfile = widget<QPushButton>(alice, "ownProfile");
     const auto displayName = QStringLiteral("Алиса");
+    const auto avatarPath = directory.filePath(QStringLiteral("avatar.png"));
+    QImage avatar(96, 96, QImage::Format_RGB32);
+    avatar.fill(QColor(210, 57, 55));
+    QVERIFY(avatar.save(avatarPath));
     bool editedProfile = false;
     QTimer editor;
     connect(&editor, &QTimer::timeout, &alice, [&] {
@@ -419,6 +472,11 @@ void DesktopTest::chatsWithExistingServer() {
         if (name && bio && !name->isReadOnly() && buttons && buttons->button(QDialogButtonBox::Save)) {
             name->setText(displayName);
             bio->setText(QStringLiteral("Desktop test"));
+            auto* choose = dialog->findChild<QPushButton*>(QStringLiteral("profileChooseImage"));
+            if (choose) {
+                selectFileInDialog(alice, avatarPath);
+                choose->click();
+            }
             editedProfile = true;
             buttons->button(QDialogButtonBox::Save)->click();
         } else {
@@ -442,6 +500,13 @@ void DesktopTest::chatsWithExistingServer() {
     auto* bobsTranscript = widget<QTextBrowser>(bob, "transcript");
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(text));
     QTRY_COMPARE(widget<QLabel>(bob, "chatTitle")->text(), displayName);
+    const auto hasAvatar = [&] {
+        const auto image = widget<QLabel>(bob, "chatAvatar")->pixmap().toImage();
+        if (image.isNull()) return false;
+        const auto color = image.pixelColor(image.width() / 2, image.height() / 2);
+        return color.red() > 190 && color.green() < 80 && color.blue() < 80;
+    };
+    QTRY_VERIFY(hasAvatar());
     QTRY_VERIFY(widget<QLineEdit>(alice, "composer")->text().isEmpty());
 
     bob.activateWindow();
