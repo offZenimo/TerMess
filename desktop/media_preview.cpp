@@ -1,6 +1,7 @@
 #include "media_preview.hpp"
 
 #include <QAudioOutput>
+#include <QDir>
 #include <QFileInfo>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsView>
@@ -12,12 +13,14 @@
 #include <QPushButton>
 #include <QSlider>
 #include <QStackedWidget>
+#include <QTemporaryFile>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QVideoWidget>
 
 #include <limits>
+#include <memory>
 
 MediaPreview::MediaPreview(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("mediaPreview"));
@@ -134,9 +137,29 @@ bool MediaPreview::openFile(const QString& path) {
     return false;
 }
 
+bool MediaPreview::isMediaName(const QString& name) {
+    const auto mime = QMimeDatabase().mimeTypeForFile(name, QMimeDatabase::MatchExtension).name();
+    return mime.startsWith(QLatin1String("image/")) || mime.startsWith(QLatin1String("audio/")) ||
+           mime.startsWith(QLatin1String("video/"));
+}
+
+bool MediaPreview::openCached(const QString& name, const QByteArray& contents) {
+    const auto suffix = QFileInfo(name).suffix();
+    auto file = std::make_unique<QTemporaryFile>(QDir::temp().filePath(QStringLiteral("termess-preview-XXXXXX.") + suffix));
+    if (!file->open() || file->write(contents) != contents.size() || !file->flush()) return false;
+    file->close();
+    if (!openFile(file->fileName())) return false;
+    file->setParent(this);
+    temporary_ = file.release();
+    title_->setText(name);
+    return true;
+}
+
 void MediaPreview::reset() {
     player_->stop();
     player_->setSource({});
+    delete temporary_;
+    temporary_ = nullptr;
     status_->clear();
     scene_->clear();
 }

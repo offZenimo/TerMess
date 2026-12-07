@@ -258,6 +258,11 @@ std::optional<AttachmentTransfer::File> AttachmentTransfer::cachedFile(quint64 i
     return *found;
 }
 
+void AttachmentTransfer::forgetFile(quint64 id) {
+    receivedBytes_ -= received_.take(id).contents.size();
+    receivedOrder_.removeAll(id);
+}
+
 bool AttachmentTransfer::consume(const QByteArray& response) {
     if (response.startsWith("OK FILE ")) {
         processAcknowledgement(response.split(' '));

@@ -73,7 +73,7 @@ void execute(sqlite3* db, const char* sql) {
 Message extractMessage(const Statement& row) {
     return {row.integer(0), row.string(1), row.string(2), row.string(3), row.integer(4),
             static_cast<int>(row.integer(5)), row.integer(6) != 0, row.integer(7) != 0,
-            row.string(8), row.string(9), row.string(10)};
+            row.string(8), row.string(9), row.string(10), row.integer(11)};
 }
 
 }  // namespace
@@ -112,7 +112,7 @@ Storage::Storage(const char* path) {
         std::int64_t schema = 0;
         {
             Statement version(db, "PRAGMA user_version");
-            if (!version.next() || version.integer(0) < 0 || version.integer(0) > 3) {
+            if (!version.next() || version.integer(0) < 0 || version.integer(0) > 4) {
                 throw StorageError("Unsupported database schema");
             }
             schema = version.integer(0);
@@ -166,6 +166,14 @@ CREATE TABLE blocked_users (
     PRIMARY KEY (owner, peer)
 ) WITHOUT ROWID;
 PRAGMA user_version=3;
+COMMIT;
+)SQL");
+        }
+        if (schema < 4) {
+            execute(db, R"SQL(
+BEGIN;
+ALTER TABLE messages ADD COLUMN sent_at INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version=4;
 COMMIT;
 )SQL");
         }
@@ -258,19 +266,20 @@ ORDER BY username LIMIT 20
 }
 
 void Storage::insert(Message& message) {
-    Statement query(db, "INSERT INTO messages(sender, recipient, body, reply_to, forwarded_from) VALUES(?, ?, ?, ?, ?)");
+    Statement query(db, "INSERT INTO messages(sender, recipient, body, reply_to, forwarded_from, sent_at) VALUES(?, ?, ?, ?, ?, ?)");
     query.bind(1, message.sender);
     query.bind(2, message.recipient);
     query.bind(3, message.body);
     query.bind(4, message.replyTo);
     query.bind(5, message.forwardedFrom);
+    query.bind(6, message.sentAt);
     query.next();
     message.id = sqlite3_last_insert_rowid(db);
 }
 
 Message Storage::findMessage(std::int64_t id) const {
     Statement query(db, R"SQL(
-SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from
+SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from, sent_at
 FROM messages WHERE id=?
 )SQL");
     query.bind(1, id);
@@ -302,7 +311,7 @@ WITH recent AS (
     WHERE pinned=1 AND ((sender=?1 AND recipient=?2) OR (sender=?2 AND recipient=?1))
     ORDER BY id DESC LIMIT ?4
 )
-SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from
+SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from, sent_at
 FROM messages
 WHERE id IN (SELECT id FROM recent UNION SELECT id FROM pinned_messages)
 ORDER BY id

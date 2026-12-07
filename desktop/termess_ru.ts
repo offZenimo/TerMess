@@ -778,6 +778,98 @@
             <source>Pinned messages</source>
             <translation>Закреплённые сообщения</translation>
         </message>
+        <message>
+            <source>Members</source>
+            <translation>Участники</translation>
+        </message>
+        <message>
+            <source>%1 joined the room.</source>
+            <translation>%1 присоединился к комнате.</translation>
+        </message>
+        <message>
+            <source>%1 left the room.</source>
+            <translation>%1 покинул комнату.</translation>
+        </message>
+        <message>
+            <source>Room members</source>
+            <translation>Участники комнаты</translation>
+        </message>
+        <message>
+            <source>Read by</source>
+            <translation>Прочитали</translation>
+        </message>
+        <message>
+            <source>Read by…</source>
+            <translation>Кто прочитал…</translation>
+        </message>
+        <message>
+            <source>No names to show.</source>
+            <translation>Список пуст.</translation>
+        </message>
+        <message>
+            <source>Filter chats</source>
+            <translation>Фильтр чатов</translation>
+        </message>
+        <message>
+            <source>All chats</source>
+            <translation>Все чаты</translation>
+        </message>
+        <message>
+            <source>Contacts</source>
+            <translation>Контакты</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Избранное</translation>
+        </message>
+        <message>
+            <source>Pinned chats</source>
+            <translation>Закреплённые чаты</translation>
+        </message>
+        <message>
+            <source>Unpin chat</source>
+            <translation>Открепить чат</translation>
+        </message>
+        <message>
+            <source>Pin chat</source>
+            <translation>Закрепить чат</translation>
+        </message>
+        <message>
+            <source>Remove from favorites</source>
+            <translation>Убрать из избранного</translation>
+        </message>
+        <message>
+            <source>Add to favorites</source>
+            <translation>Добавить в избранное</translation>
+        </message>
+        <message>
+            <source>Remove contact</source>
+            <translation>Удалить контакт</translation>
+        </message>
+        <message>
+            <source>Add contact</source>
+            <translation>Добавить контакт</translation>
+        </message>
+        <message>
+            <source>Remove from folder</source>
+            <translation>Убрать из папки</translation>
+        </message>
+        <message>
+            <source>Record voice</source>
+            <translation>Записать голосовое</translation>
+        </message>
+        <message>
+            <source>Stop recording</source>
+            <translation>Остановить запись</translation>
+        </message>
+        <message>
+            <source>Could not preview the attachment.</source>
+            <translation>Не удалось открыть предпросмотр вложения.</translation>
+        </message>
+        <message>
+            <source>Preview</source>
+            <translation>Предпросмотр</translation>
+        </message>
     </context>
 <context>
     <name>AttachmentTransfer</name>
@@ -1042,6 +1134,29 @@
         <message>
             <source>This media file could not be played.</source>
             <translation>Не удалось воспроизвести этот медиафайл.</translation>
+        </message>
+    </context>
+    <context>
+        <name>VoiceRecorder</name>
+        <message>
+            <source>Allow microphone access in your system settings.</source>
+            <translation>Разрешите доступ к микрофону в системных настройках.</translation>
+        </message>
+        <message>
+            <source>A microphone with a supported recording format is required.</source>
+            <translation>Требуется микрофон с поддерживаемым форматом записи.</translation>
+        </message>
+        <message>
+            <source>The microphone could not be opened.</source>
+            <translation>Не удалось открыть микрофон.</translation>
+        </message>
+        <message>
+            <source>Recording stopped because the microphone became unavailable.</source>
+            <translation>Запись остановлена. Микрофон недоступен.</translation>
+        </message>
+        <message>
+            <source>Could not save the recording.</source>
+            <translation>Не удалось сохранить запись.</translation>
         </message>
     </context>
 </TS>

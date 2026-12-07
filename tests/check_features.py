@@ -63,6 +63,80 @@ class Peer:
 
 
 class FeatureTest(unittest.TestCase):
+    def test_room_actions_and_legacy_chat_can_share_a_room(self):
+        port = free_port()
+        with serve(port), ExitStack() as stack:
+            alice, bob, legacy, newcomer = (Peer(stack, port) for _ in range(4))
+            for peer, name in [(alice, "alice"), (bob, "bob"), (legacy, "lite"), (newcomer, "cara")]:
+                self.assertEqual(peer.exchange(f"NAME {name}"), "OK NAME")
+                if peer != legacy:
+                    self.assertEqual(peer.exchange("CAPS CHAT_ACTIONS3"), "OK CAPS CHAT_ACTIONS3")
+            self.assertEqual(alice.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(bob.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(alice.line(), "ROOM_MEMBER team JOIN bob")
+            self.assertEqual(legacy.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(alice.line(), "ROOM_MEMBER team JOIN lite")
+            self.assertEqual(bob.line(), "ROOM_MEMBER team JOIN lite")
+            alice.send("MEMBERS team")
+            self.assertEqual({alice.line() for _ in range(3)}, {"MEMBER team alice", "MEMBER team bob", "MEMBER team lite"})
+            self.assertEqual(alice.line(), "OK MEMBERS team")
+
+            frame = alice.exchange("POST2 team 0 first")
+            parts = frame.split(" ", 6)
+            self.assertEqual(parts[:5], ["ROOM2", "team", "-1", "alice", "0"])
+            self.assertGreater(int(parts[5]), 0)
+            self.assertEqual(parts[6], "first")
+            self.assertEqual(alice.line(), "OK POST2 team")
+            self.assertEqual(bob.line(), frame)
+            self.assertEqual(legacy.line(), "ROOM team alice first")
+            self.assertEqual(newcomer.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(alice.line(), "ROOM_MEMBER team JOIN cara")
+            self.assertEqual(bob.line(), "ROOM_MEMBER team JOIN cara")
+            self.assertEqual(newcomer.exchange("READERS -1"), "ERR MESSAGE_NOT_FOUND")
+            self.assertEqual(bob.exchange("DELETE -1"), "ERR MESSAGE_NOT_FOUND")
+            self.assertEqual(bob.exchange("READ -1"), "OK READ -1")
+            self.assertEqual(alice.exchange("READERS -1"), "READER -1 bob")
+            self.assertEqual(alice.line(), "OK READERS -1")
+            self.assertEqual(bob.exchange("REACT -1 fire"), "ROOM_DETAIL -1 0 fire fire")
+            self.assertEqual(bob.line(), "OK REACT -1")
+            self.assertEqual(alice.line(), "ROOM_DETAIL -1 0 - fire")
+            self.assertEqual(alice.exchange("PIN -1"), "ROOM_DETAIL -1 1 - fire")
+            self.assertEqual(alice.line(), "OK PIN -1")
+            self.assertEqual(bob.line(), "ROOM_DETAIL -1 1 fire fire")
+            self.assertTrue(bob.exchange("POST2 team -1 reply").startswith("ROOM2 team -2 bob -1 "))
+            self.assertEqual(bob.line(), "OK POST2 team")
+            self.assertTrue(alice.line().endswith(" reply"))
+            self.assertTrue(newcomer.line().endswith(" reply"))
+            self.assertEqual(legacy.line(), "ROOM team bob reply")
+            self.assertEqual(alice.exchange("DELETE -1"), "DELETED -1")
+            self.assertEqual(alice.line(), "OK DELETE -1")
+            self.assertEqual(bob.line(), "DELETED -1")
+            self.assertEqual(bob.exchange("LEAVE team"), "OK LEAVE team")
+            self.assertEqual(alice.line(), "ROOM_MEMBER team LEAVE bob")
+            self.assertEqual(bob.exchange("READERS -2"), "ERR MESSAGE_NOT_FOUND")
+
+    def test_message_timestamp_survives_server_restart(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as temp:
+            database = pathlib.Path(temp).resolve() / "timestamps.sqlite"
+            for restart in (False, True):
+                with ExitStack() as stack:
+                    stack.enter_context(serve(port, HOST, 16, database))
+                    alice = Peer(stack, port)
+                    self.assertEqual(alice.exchange("AUTH alice " + "a" * 64), "OK NAME")
+                    self.assertEqual(alice.exchange("CAPS CHAT_ACTIONS3"), "OK CAPS CHAT_ACTIONS3")
+                    if not restart:
+                        bob = Peer(stack, port)
+                        self.assertEqual(bob.exchange("AUTH bob " + "b" * 64), "OK NAME")
+                        self.assertEqual(alice.exchange("SEND2 bob hello"), "STATE 1 SENT")
+                        timestamp = alice.line()
+                        self.assertRegex(timestamp, r"^SENT_AT 1 [1-9][0-9]+$")
+                        self.assertEqual(bob.line(), "MSG2 1 alice 0 hello")
+                    else:
+                        self.assertEqual(alice.exchange("HISTORY bob"), "HISTORY 1 alice bob 0 SENT BODY hello")
+                        self.assertEqual(alice.line(), timestamp)
+                        self.assertEqual(alice.line(), "OK HISTORY")
+
     def test_account_block_list_applies_to_text_and_files_after_restart(self):
         port = free_port()
         with tempfile.TemporaryDirectory() as temp:

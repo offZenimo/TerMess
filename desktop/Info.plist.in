@@ -14,5 +14,7 @@
     <true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>TerMess uses Bluetooth to find nearby TerMess users and exchange messages without a server.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>TerMess records voice messages when you choose to record.</string>
 </dict>
 </plist>

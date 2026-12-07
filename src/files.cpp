@@ -77,6 +77,7 @@ void Chat::beginFile(Client& client, std::string_view args) {
     }
 
     FileUpload upload{nextFileId, bytes, {}, {}, std::chrono::steady_clock::now() + fileTimeout};
+    upload.target = target;
     if (kind == "ROOM") {
         if (client.rooms.find(target) == client.rooms.end()) {
             client.queue("ERR FILE_NOT_IN_ROOM");
@@ -179,8 +180,9 @@ void Chat::handleFile(Client& client, std::string_view args) {
             client.queue("ERR FILE_BUSY " + transferId);
             return;
         }
-        releaseFile(client, false);
         client.queue("OK FILE END " + transferId);
+        announceFileMessage(client, upload);
+        releaseFile(client, false);
         return;
     }
     releaseFile(client, true);

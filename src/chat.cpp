@@ -40,6 +40,16 @@ bool samePair(const Message& message, std::string_view a, std::string_view b) {
     return (message.sender == a && message.recipient == b) || (message.sender == b && message.recipient == a);
 }
 
+bool roomMessage(const Message& message) {
+    return !message.recipient.empty() && message.recipient.front() == '#';
+}
+
+bool canAccessRoomMessage(const Client& client, const Message& message) {
+    return client.chatActions3 && roomMessage(message) &&
+        client.rooms.find(std::string_view(message.recipient).substr(1)) != client.rooms.end() &&
+        message.roomAudience.find(client.name) != message.roomAudience.end();
+}
+
 std::string statusName(int status) {
     if (status == 2) {
         return "READ";
@@ -50,6 +60,17 @@ std::string statusName(int status) {
 std::string messageLine(const Message& message) {
     return std::to_string(message.id) + " " + message.sender + " " + std::to_string(message.replyTo) +
            " " + message.body;
+}
+
+std::int64_t unixSeconds() {
+    return std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+void queueTimestamp(Client& client, const Message& message) {
+    if (client.chatActions3 && message.sentAt > 0) {
+        client.queue("SENT_AT " + std::to_string(message.id) + " " + std::to_string(message.sentAt));
+    }
 }
 
 void queueDetails(Client& client, const Message& message, bool includeEmpty = false) {
@@ -185,6 +206,7 @@ void Chat::sendPrivate(Client& client, std::string_view command, std::string_vie
 
     Message message{0, client.name, std::string(recipient), std::string(body), replyTo};
     message.forwardedFrom = forwardedFrom;
+    message.sentAt = unixSeconds();
     if (durable) {
         storage->insert(message);
     } else {
@@ -205,8 +227,10 @@ void Chat::sendPrivate(Client& client, std::string_view command, std::string_vie
         client.queue("FORWARDED " + id + " " + message.body);
     }
     client.queue("STATE " + id + " SENT");
+    queueTimestamp(client, message);
     queueDetails(client, message);
     if (peer != nullptr && peer != &client && peer->active()) {
+        queueTimestamp(*peer, message);
         queueDetails(*peer, message);
     }
 }
@@ -243,8 +267,8 @@ void Chat::forwardMessage(Client& client, std::string_view args) {
         return;
     }
     const auto message = findMessage(client, id);
-    if (message.id == 0 || message.deleted ||
-        (message.sender != client.name && message.recipient != client.name)) {
+    if (message.id == 0 || message.deleted || message.attachment || (roomMessage(message) ? !canAccessRoomMessage(client, message) :
+        message.sender != client.name && message.recipient != client.name)) {
         client.queue("ERR MESSAGE_NOT_FOUND");
         return;
     }
@@ -261,6 +285,10 @@ void Chat::updateMessageDetails(Client& client, std::string_view command, std::s
         return;
     }
     auto message = findMessage(client, id);
+    if (roomMessage(message)) {
+        updateRoomMessage(client, message, command, reaction);
+        return;
+    }
     const bool sender = message.sender == client.name;
     if (message.id == 0 || message.deleted || (!sender && message.recipient != client.name)) {
         client.queue("ERR MESSAGE_NOT_FOUND");
@@ -296,6 +324,14 @@ void Chat::changeMessage(Client& client, std::string_view command, std::string_v
         return;
     }
     auto message = findMessage(client, id);
+    if (roomMessage(message)) {
+        updateRoomMessage(client, message, command, body);
+        return;
+    }
+    if (command == "READERS") {
+        client.queue("ERR MESSAGE_NOT_FOUND");
+        return;
+    }
     const bool receipt = command == "ACK" || command == "READ";
     if (message.id == 0 || (receipt ? message.recipient : message.sender) != client.name) {
         client.queue("ERR MESSAGE_NOT_FOUND");
@@ -314,7 +350,7 @@ void Chat::changeMessage(Client& client, std::string_view command, std::string_v
             event = "STATE " + std::to_string(id) + " " + statusName(status);
         }
     } else if (command == "EDIT") {
-        if (message.deleted || !hasContent(body) || !cleanText(body)) {
+        if (message.deleted || message.attachment || !hasContent(body) || !cleanText(body)) {
             client.queue("ERR INVALID_MESSAGE");
             return;
         }
@@ -409,8 +445,9 @@ void Chat::search(Client& client, std::string_view prefix) {
 }
 
 void Chat::group(Client& client, std::string_view command, std::string_view args) {
-    const auto [room, body] = split(args);
-    if (!protocol::isValidName(room) || (command != "POST" && room != args)) {
+    const auto [room, content] = split(args);
+    const bool modern = command == "POST2";
+    if (!protocol::isValidName(room) || (command != "POST" && !modern && room != args)) {
         client.queue("ERR INVALID_ROOM");
         return;
     }
@@ -420,26 +457,161 @@ void Chat::group(Client& client, std::string_view command, std::string_view args
             client.queue("ERR ROOM_LIMIT");
             return;
         }
-        client.rooms.emplace(room);
+        const auto inserted = client.rooms.emplace(room).second;
+        if (inserted) announceRoomPresence(client, room, true);
     } else if (membership == client.rooms.end()) {
         client.queue("ERR NOT_IN_ROOM");
         return;
     } else if (command == "LEAVE") {
         client.rooms.erase(membership);
         stopFileTransfers(client, room);
+        announceRoomPresence(client, room, false);
+        for (auto& message : recent) {
+            if (roomMessage(message) && std::string_view(message.recipient).substr(1) == room) {
+                message.roomAudience.erase(client.name);
+            }
+        }
+    } else if (command == "MEMBERS") {
+        for (const auto& peer : clients) {
+            if (peer.active() && peer.rooms.find(room) != peer.rooms.end()) {
+                if (!client.queue("MEMBER " + std::string(room) + " " + peer.name)) return;
+            }
+        }
     } else {
+        auto body = content;
+        std::int64_t replyTo = 0;
+        if (modern) {
+            const auto [parentId, text] = split(content);
+            body = text;
+            if (!client.chatActions3 || (parentId != "0" && !parseId(parentId, replyTo))) {
+                client.queue("ERR INVALID_MESSAGE_ID");
+                return;
+            }
+            if (replyTo != 0) {
+                const auto parent = findMessage(client, replyTo);
+                if (!canAccessRoomMessage(client, parent) || parent.deleted ||
+                    std::string_view(parent.recipient).substr(1) != room) {
+                    client.queue("ERR MESSAGE_NOT_FOUND");
+                    return;
+                }
+            }
+        }
         if (!hasContent(body) || !cleanText(body)) {
             client.queue("ERR INVALID_MESSAGE");
             return;
         }
-        const auto event = "ROOM " + std::string(room) + " " + client.name + " " + std::string(body);
+        Message message{0, client.name, "#" + std::string(room), std::string(body), replyTo};
+        message.sentAt = unixSeconds();
+        const auto legacy = "ROOM " + std::string(room) + " " + client.name + " " + std::string(body);
+        std::string event;
         for (auto& peer : clients) {
-            if (&peer != &client && peer.active() && peer.rooms.find(room) != peer.rooms.end()) {
-                peer.queue(event);
+            if (peer.active() && peer.rooms.find(room) != peer.rooms.end()) {
+                if (peer.chatActions3 && (&peer != &client || modern)) {
+                    if (message.id == 0) {
+                        message.id = nextGuestId--;
+                        event = "ROOM2 " + std::string(room) + " " + std::to_string(message.id) + " " +
+                            client.name + " " + std::to_string(replyTo) + " " +
+                            std::to_string(message.sentAt) + " " + message.body;
+                    }
+                    if (peer.queue(event)) message.roomAudience.insert(peer.name);
+                } else if (&peer != &client) {
+                    peer.queue(legacy);
+                }
             }
+        }
+        if (!message.roomAudience.empty()) {
+            if (recent.size() == maxRecentMessages) recent.pop_front();
+            recent.push_back(std::move(message));
         }
     }
     client.queue("OK " + std::string(command) + " " + std::string(room));
+}
+
+void Chat::announceRoomPresence(const Client& client, std::string_view room, bool joined) {
+    const auto event = "ROOM_MEMBER " + std::string(room) + (joined ? " JOIN " : " LEAVE ") + client.name;
+    for (auto& peer : clients) {
+        if (&peer != &client && peer.chatActions3 && peer.active() && peer.rooms.find(room) != peer.rooms.end()) {
+            peer.queue(event);
+        }
+    }
+}
+
+void Chat::updateRoomMessage(Client& client, Message& message, std::string_view command, std::string_view value) {
+    const bool author = message.sender == client.name;
+    if (!canAccessRoomMessage(client, message) || message.deleted ||
+        ((command == "EDIT" || command == "DELETE") && !author)) {
+        client.queue("ERR MESSAGE_NOT_FOUND");
+        return;
+    }
+    const auto id = std::to_string(message.id);
+    if (command == "READERS") {
+        for (const auto& name : message.roomReaders) {
+            if (!client.queue("READER " + id + " " + name)) return;
+        }
+    } else if (command == "READ" || command == "ACK") {
+        if (!value.empty()) {
+            client.queue("ERR INVALID_MESSAGE");
+            return;
+        }
+        if (command == "READ" && !author && message.roomReaders.insert(client.name).second) {
+            storeMessage(message);
+        }
+    } else {
+        std::string event;
+        if (command == "REACT" && (value == "-" || !protocol::reactionEmoji(value).empty())) {
+            if (value == "-") message.roomReactions.erase(client.name);
+            else message.roomReactions[client.name] = value;
+        } else if ((command == "PIN" || command == "UNPIN") && value.empty()) {
+            message.pinned = command == "PIN";
+        } else if (command == "DELETE" && value.empty()) {
+            message.deleted = true;
+            message.body.clear();
+            message.pinned = false;
+            message.roomReactions.clear();
+            event = "DELETED " + id;
+        } else if (command == "EDIT" && !message.attachment && hasContent(value) && cleanText(value)) {
+            message.body = value;
+            event = "EDITED " + id + " " + message.body;
+        } else {
+            client.queue("ERR INVALID_MESSAGE");
+            return;
+        }
+        storeMessage(message);
+        std::set<std::string> emoji;
+        for (const auto& reaction : message.roomReactions) emoji.insert(reaction.second);
+        std::string codes;
+        for (const auto& reaction : emoji) codes += " " + reaction;
+        for (auto& peer : clients) {
+            if (peer.active() && canAccessRoomMessage(peer, message)) {
+                const auto reaction = message.roomReactions.find(peer.name);
+                peer.queue(event.empty() ? "ROOM_DETAIL " + id + (message.pinned ? " 1 " : " 0 ") +
+                    (reaction == message.roomReactions.end() ? "-" : reaction->second) + codes : event);
+            }
+        }
+    }
+    if (command != "ACK") client.queue("OK " + std::string(command) + " " + id);
+}
+
+void Chat::announceFileMessage(Client& sender, const FileUpload& upload) {
+    Message message{0, sender.name, upload.room.empty() ? upload.target : "#" + upload.room, {}};
+    message.attachment = true;
+    message.sentAt = unixSeconds();
+    const auto notify = [&](Client& peer) {
+        if (!peer.active() || !peer.chatActions3) return;
+        if (message.id == 0) message.id = nextGuestId--;
+        if (peer.queue("FILE_MESSAGE " + std::to_string(upload.id) + " " + std::to_string(message.id) +
+            " " + std::to_string(message.sentAt)) && !upload.room.empty()) {
+            message.roomAudience.insert(peer.name);
+        }
+    };
+    notify(sender);
+    for (const int fd : upload.recipients) {
+        if (auto* peer = fileRecipient(fd); peer != nullptr && peer != &sender) notify(*peer);
+    }
+    if (message.id != 0) {
+        if (recent.size() == maxRecentMessages) recent.pop_front();
+        recent.push_back(std::move(message));
+    }
 }
 
 void Chat::profile(Client& client, std::string_view command, std::string_view args) {
@@ -494,6 +666,7 @@ void Chat::history(Client& client, std::string_view peer) {
         client.queue("HISTORY " + std::to_string(message.id) + " " + message.sender + " " + message.recipient +
                      " " + std::to_string(message.replyTo) + " " + statusName(message.status) +
                      (message.deleted ? " DELETED" : " BODY " + message.body));
+        queueTimestamp(client, message);
         queueDetails(client, message);
     }
     client.queue("OK HISTORY");
@@ -519,6 +692,9 @@ void Chat::handle(Client& client, std::string_view line) {
             client.chatActions = true;
             client.chatActions2 = true;
             client.queue("OK CAPS CHAT_ACTIONS2");
+        } else if (line == "CAPS CHAT_ACTIONS3") {
+            client.chatActions3 = true;
+            client.queue("OK CAPS CHAT_ACTIONS3");
         } else if (line == "CAPS FILES2") {
             client.fileSupport = true;
             client.extendedFiles = true;
@@ -531,7 +707,11 @@ void Chat::handle(Client& client, std::string_view line) {
             handleFile(client, args);
         } else if (command == "SEND" || command == "SEND2" || command == "REPLY") {
             sendPrivate(client, command, args);
-        } else if (command == "ACK" || command == "READ" || command == "EDIT" || command == "DELETE") {
+        } else if (command == "ACK" || command == "READ" || command == "EDIT" || command == "DELETE" || command == "READERS") {
+            if (command == "READERS" && !client.chatActions3) {
+                client.queue("ERR UNKNOWN_COMMAND");
+                return;
+            }
             changeMessage(client, command, args);
         } else if (command == "STATUS") {
             setPresence(client, args);
@@ -547,7 +727,8 @@ void Chat::handle(Client& client, std::string_view line) {
             client.queue("USER " + std::string(args) + " " + (peer == nullptr ? "offline" : peer->presence));
         } else if (command == "FIND") {
             search(client, args);
-        } else if (command == "JOIN" || command == "LEAVE" || command == "POST") {
+        } else if (command == "JOIN" || command == "LEAVE" || command == "POST" ||
+            (client.chatActions3 && (command == "POST2" || command == "MEMBERS"))) {
             group(client, command, args);
         } else if (command == "PROFILE" || command == "SETPROFILE") {
             profile(client, command, args);
@@ -567,9 +748,15 @@ void Chat::leave(Client& client) {
         return;
     }
     stopFileTransfers(client);
+    for (const auto& room : client.rooms) {
+        announceRoomPresence(client, room, false);
+    }
+    for (auto& entry : recent) {
+        if (roomMessage(entry)) entry.roomAudience.erase(client.name);
+    }
     // Volatile records are tied to both live sessions, even when one has an account.
     recent.erase(std::remove_if(recent.begin(), recent.end(), [&client](const Message& message) {
-        return message.sender == client.name || message.recipient == client.name;
+        return !roomMessage(message) && (message.sender == client.name || message.recipient == client.name);
     }), recent.end());
     std::clog << "Left: " << client.name << '\n' << std::flush;
 }

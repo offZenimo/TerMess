@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,6 +22,11 @@ struct Message {
     std::string senderReaction{};
     std::string recipientReaction{};
     std::string forwardedFrom{};
+    std::int64_t sentAt = 0;
+    bool attachment = false;
+    std::set<std::string, std::less<>> roomAudience{};
+    std::set<std::string, std::less<>> roomReaders{};
+    std::map<std::string, std::string, std::less<>> roomReactions{};
 };
 
 struct Profile {

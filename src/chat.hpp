@@ -17,6 +17,7 @@ struct FileUpload {
     std::string room;
     std::vector<int> recipients;
     std::chrono::steady_clock::time_point deadline;
+    std::string target{};
 };
 
 struct Client {
@@ -43,6 +44,7 @@ struct Client {
     bool extendedFiles = false;
     bool chatActions = false;
     bool chatActions2 = false;
+    bool chatActions3 = false;
     unsigned incomingFiles = 0;
     std::optional<FileUpload> upload;
 
@@ -79,12 +81,15 @@ private:
     bool blocksSender(const Client* peer, std::string_view recipient, std::string_view sender) const;
     void search(Client& client, std::string_view prefix);
     void group(Client& client, std::string_view command, std::string_view args);
+    void announceRoomPresence(const Client& client, std::string_view room, bool joined);
+    void updateRoomMessage(Client& client, Message& message, std::string_view command, std::string_view value);
     void profile(Client& client, std::string_view command, std::string_view args);
     void history(Client& client, std::string_view peer);
     void handleFile(Client& client, std::string_view args);
     void beginFile(Client& client, std::string_view args);
     bool relayFile(const FileUpload& upload, std::string_view frame);
     void releaseFile(Client& sender, bool cancelled);
+    void announceFileMessage(Client& sender, const FileUpload& upload);
     void stopFileTransfers(const Client& client, std::optional<std::string_view> room = {});
     Client* fileRecipient(int fd);
     Message findMessage(const Client& client, std::int64_t id) const;

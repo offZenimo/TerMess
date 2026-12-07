@@ -9,6 +9,7 @@ class QLabel;
 class QMediaPlayer;
 class QSlider;
 class QStackedWidget;
+class QTemporaryFile;
 class QToolButton;
 class QVideoWidget;
 
@@ -18,6 +19,8 @@ class MediaPreview final : public QWidget {
 public:
     explicit MediaPreview(QWidget* parent = nullptr);
     bool openFile(const QString& path);
+    bool openCached(const QString& name, const QByteArray& contents);
+    static bool isMediaName(const QString& name);
     void reset();
 
 signals:
@@ -35,4 +38,5 @@ private:
     QAudioOutput* audio_;
     QToolButton* play_;
     QSlider* seek_;
+    QTemporaryFile* temporary_ = nullptr;
 };

@@ -12,6 +12,7 @@
 #include <QTextFormat>
 
 class MediaPreview;
+class VoiceRecorder;
 class QAction;
 class QCheckBox;
 class QComboBox;
@@ -56,6 +57,9 @@ private:
         QString forwardedFrom{};
         bool forwardedAnonymously = false;
         QString attachmentCaption{};
+        qint64 sentAt = 0;
+        QList<QByteArray> roomReactions{};
+        bool system = false;
     };
 
     struct Conversation {
@@ -81,12 +85,18 @@ private:
         qint64 addedAt = 0;
         QString folder;
     };
+    struct ChatMark {
+        bool pinned = false;
+        bool favorite = false;
+        bool contact = false;
+        QString folder;
+    };
 
     static constexpr int messageIdProperty = QTextFormat::UserProperty + 1;
     static constexpr int messageRowProperty = QTextFormat::UserProperty + 2;
 
     enum class Command { none, send, join, leave, history, read, pin, unpin, react, forward, remove,
-                         block, unblock, blockedList };
+                         block, unblock, blockedList, roomMembers, readers };
     struct Request {
         Command command = Command::none;
         QString chat;
@@ -113,7 +123,13 @@ private:
     void endSession(const QString& reason);
     void addChat(bool room);
     void leaveRoom();
+    void showNames(const QString& title, const QStringList& names);
     void chooseChat();
+    void selectChat(const QString& key);
+    void showChatMenu(const QPoint& point);
+    void rebuildChatFilters();
+    void filterChats();
+    void saveChatMarks();
     void sendMessage();
     void openSearch();
     void closeSearch();
@@ -178,10 +194,14 @@ private:
     QString self_;
     QString hiddenMessagesSetting_;
     QString importantMessagesSetting_;
+    QString chatMarksSetting_;
     QSet<qint64> hiddenMessages_;
     QHash<qint64, ImportantMark> messagePriorities_;
     QStringList importantFolders_;
+    QHash<QString, ChatMark> chatMarks_;
+    QStringList chatFolders_;
     QStringList blockedUsers_;
+    QStringList requestedNames_;
     QHash<quint64, QString> savedAttachments_;
     QString attachmentBatchChat_;
     QString attachmentBatchCaption_;
@@ -206,6 +226,7 @@ private:
     QSplitter* splitter_;
     QWidget* sidebarPanel_;
     QListWidget* sidebar_;
+    QComboBox* chatFilter_;
     QPushButton* toggleChats_;
     QAction* disconnectAction_;
     QAction* findAction_;
@@ -221,9 +242,13 @@ private:
     QTabBar* conversationTabs_;
     QStackedWidget* conversationBody_;
     MediaPreview* mediaPreview_;
+    quint64 previewedFile_ = 0;
+    VoiceRecorder* voiceRecorder_;
+    QString recordingChat_;
     QTreeWidget* importantMessages_;
     QComboBox* importantSort_;
     QPushButton* findButton_;
+    QPushButton* roomMembers_;
     QWidget* pinnedBar_;
     QPushButton* pinnedPreview_;
     QPushButton* pinnedMessages_;
@@ -243,6 +268,7 @@ private:
     QLineEdit* composer_;
     QPushButton* send_;
     QPushButton* attach_;
+    QPushButton* voice_;
     QPushButton* newChat_;
     QPushButton* joinRoom_;
     QPushButton* leaveRoom_;

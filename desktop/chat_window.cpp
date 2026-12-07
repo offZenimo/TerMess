@@ -1,5 +1,6 @@
 #include "chat_window.hpp"
 #include "media_preview.hpp"
+#include "voice_recorder.hpp"
 
 #include "appearance.hpp"
 #include "protocol.hpp"
@@ -11,6 +12,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -129,6 +131,10 @@ ChatWindow::ChatWindow() {
         lastNotification_.invalidate();
         syncTray();
         pages_->setCurrentIndex(1);
+        rebuildChatFilters();
+        for (auto mark = chatMarks_.cbegin(); mark != chatMarks_.cend(); ++mark) {
+            if (mark.key().startsWith(QLatin1Char('@'))) ensureChat(mark.key().mid(1), false);
+        }
         setSidebarVisible(true);
         const auto accountLabel = account_ ? tr("Account: %1") : tr("Guest: %1");
         accountLabel_->setText(accountLabel.arg(self_));
@@ -254,9 +260,16 @@ QWidget* ChatWindow::buildChats() {
     auto* listTitle = new QLabel(tr("Chats"));
     listTitle->setProperty("heading", true);
     listLayout->addWidget(listTitle);
+    chatFilter_ = new QComboBox;
+    chatFilter_->setObjectName(QStringLiteral("chatFilter"));
+    chatFilter_->setAccessibleName(tr("Filter chats"));
+    listLayout->addWidget(chatFilter_);
+    connect(chatFilter_, &QComboBox::currentIndexChanged, this, &ChatWindow::filterChats);
     sidebar_ = new QListWidget;
     sidebar_->setObjectName(QStringLiteral("chatList"));
     sidebar_->setAccessibleName(tr("Chat list"));
+    sidebar_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(sidebar_, &QListWidget::customContextMenuRequested, this, &ChatWindow::showChatMenu);
     listLayout->addWidget(sidebar_, 1);
     newChat_ = new QPushButton(tr("New chat"));
     newChat_->setObjectName(QStringLiteral("newChat"));
@@ -281,6 +294,16 @@ QWidget* ChatWindow::buildChats() {
     findButton_ = new QPushButton(tr("Find"));
     findButton_->setObjectName(QStringLiteral("findInChat"));
     header->addWidget(findButton_);
+    roomMembers_ = new QPushButton(tr("Members"));
+    roomMembers_->setObjectName(QStringLiteral("roomMembers"));
+    header->addWidget(roomMembers_);
+    connect(roomMembers_, &QPushButton::clicked, this, [this] {
+        const auto chat = chats_.constFind(activeChat_);
+        if (chat != chats_.cend() && chat->room && connection_.supportsRoomActions()) {
+            requestedNames_.clear();
+            request("MEMBERS " + chat->name.toLatin1(), {Command::roomMembers, activeChat_, {}, 0});
+        }
+    });
     leaveRoom_ = new QPushButton(tr("Leave room"));
     header->addWidget(leaveRoom_);
     conversationLayout->addLayout(header);
@@ -318,6 +341,8 @@ QWidget* ChatWindow::buildChats() {
         transcript_->setTextCursor(cursor);
         transcript_->ensureCursorVisible();
         chat->firstUnreadRow = -1;
+        chat->unread = 0;
+        updateEntry(*chat);
         refreshActivityButtons();
     });
     connect(unreadReactionsButton_, &QPushButton::clicked, this, [this] {
@@ -329,6 +354,7 @@ QWidget* ChatWindow::buildChats() {
                 mediaPreview_->reset();
                 conversationBody_->setCurrentIndex(0);
                 jumpToMessage(message.id);
+                updateEntry(*chat);
                 break;
             }
         }
@@ -382,11 +408,13 @@ QWidget* ChatWindow::buildChats() {
     mediaPreview_ = new MediaPreview;
     conversationBody_->addWidget(mediaPreview_);
     connect(mediaPreview_, &MediaPreview::closed, this, [this] {
+        previewedFile_ = 0;
         mediaPreview_->reset();
         conversationBody_->setCurrentIndex(conversationTabs_->currentIndex());
     });
     conversationLayout->addWidget(conversationBody_, 1);
     connect(conversationTabs_, &QTabBar::currentChanged, this, [this](int index) {
+        previewedFile_ = 0;
         mediaPreview_->reset();
         conversationBody_->setCurrentIndex(index);
         if (index == 1) {
@@ -455,8 +483,24 @@ QWidget* ChatWindow::buildChats() {
     composer_->setAccessibleName(tr("Message"));
     composer_->setPlaceholderText(tr("Write a message"));
     attach_ = new QPushButton(tr("Attach file…"));
+    voice_ = new QPushButton(tr("Record voice"));
+    voice_->setObjectName(QStringLiteral("recordVoice"));
+    voiceRecorder_ = new VoiceRecorder(this);
+    connect(voice_, &QPushButton::clicked, this, [this] {
+        if (voiceRecorder_->active()) {
+            voiceRecorder_->stop(true);
+        } else if (signedIn_ && !activeChat_.isEmpty()) {
+            recordingChat_ = activeChat_;
+            voiceRecorder_->start();
+        }
+    });
+    connect(voiceRecorder_, &VoiceRecorder::recorded, this, [this](const QString& path) {
+        stageAttachments(recordingChat_, {path});
+    });
+    connect(voiceRecorder_, &VoiceRecorder::activeChanged, this, &ChatWindow::refreshControls);
     attach_->setObjectName(QStringLiteral("attachButton"));
     composeLayout->addWidget(attach_);
+    composeLayout->addWidget(voice_);
     composeLayout->addWidget(composer_, 1);
     send_ = new QPushButton(tr("Send"));
     send_->setObjectName(QStringLiteral("sendButton"));
@@ -465,6 +509,7 @@ QWidget* ChatWindow::buildChats() {
     composeLayout->addWidget(send_);
     conversationLayout->addWidget(composerBar_);
     feedback_ = new QLabel;
+    connect(voiceRecorder_, &VoiceRecorder::problem, feedback_, &QLabel::setText);
     feedback_->setObjectName(QStringLiteral("feedback"));
     feedback_->setTextFormat(Qt::PlainText);
     feedback_->setWordWrap(true);
@@ -512,7 +557,7 @@ void ChatWindow::buildMenus() {
     chat->addAction(tr("Notes"), this, [this] {
         if (signedIn_) {
             const auto key = ensureChat(self_, false);
-            sidebar_->setCurrentItem(chats_[key].entry);
+            selectChat(key);
             composer_->setFocus();
         }
     });
@@ -716,7 +761,7 @@ void ChatWindow::setupTray() {
         restore();
         auto chat = chats_.find(notificationChat_);
         if (chat != chats_.end()) {
-            sidebar_->setCurrentItem(chat->entry);
+            selectChat(notificationChat_);
             if (notificationReaction_ != 0) {
                 chat->unreadReactions.remove(notificationReaction_);
                 conversationTabs_->setCurrentIndex(0);
@@ -871,12 +916,16 @@ void ChatWindow::startSession() {
     hiddenMessages_.clear();
     messagePriorities_.clear();
     importantFolders_.clear();
+    chatMarks_.clear();
+    chatFolders_.clear();
     hiddenMessagesSetting_.clear();
     importantMessagesSetting_.clear();
+    chatMarksSetting_.clear();
     if (account_) {
         const auto scope = QStringLiteral("%1/%2/%3").arg(address.toString()).arg(port_->value()).arg(self_);
         hiddenMessagesSetting_ = QStringLiteral("hiddenMessages/") + scope;
         importantMessagesSetting_ = QStringLiteral("importantMessages/") + scope;
+        chatMarksSetting_ = QStringLiteral("chatMarks/") + scope;
         const auto saved = QSettings().value(hiddenMessagesSetting_).toStringList();
         for (const auto& id : saved) {
             if (const auto value = id.toLongLong(); value > 0) {
@@ -884,6 +933,15 @@ void ChatWindow::startSession() {
             }
         }
         const QSettings settings;
+        chatFolders_ = settings.value(chatMarksSetting_ + QStringLiteral("/folders")).toStringList();
+        const auto marks = settings.value(chatMarksSetting_).toMap();
+        for (auto mark = marks.cbegin(); mark != marks.cend(); ++mark) {
+            if (mark.key().size() < 2 || !validName(mark.key().mid(1))) continue;
+            const auto savedMark = mark.value().toMap();
+            chatMarks_.insert(mark.key(), {savedMark.value(QStringLiteral("pinned")).toBool(),
+                savedMark.value(QStringLiteral("favorite")).toBool(), savedMark.value(QStringLiteral("contact")).toBool(),
+                savedMark.value(QStringLiteral("folder")).toString()});
+        }
         importantFolders_ = settings.value(importantMessagesSetting_ + QStringLiteral("/folders")).toStringList();
         const auto priorities = settings.value(importantMessagesSetting_).toMap();
         for (auto item = priorities.cbegin(); item != priorities.cend(); ++item) {
@@ -910,6 +968,8 @@ void ChatWindow::endSession(const QString& reason) {
     attachmentBatchChat_.clear();
     attachmentBatch_.clear();
     attachments_.reset();
+    voiceRecorder_->stop(false);
+    voiceRecorder_->clearFiles();
     blockedUsers_.clear();
     savedAttachments_.clear();
     mediaPreview_->reset();
@@ -953,7 +1013,7 @@ void ChatWindow::addChat(bool room) {
         request("JOIN " + name.toLatin1(), {Command::join, key, {}, 0});
     } else {
         const auto chat = ensureChat(name, room);
-        sidebar_->setCurrentItem(chats_[chat].entry);
+        selectChat(chat);
         composer_->setFocus();
     }
 }
@@ -977,12 +1037,22 @@ QString ChatWindow::ensureChat(const QString& name, bool room) {
     chat.entry->setData(Qt::UserRole, key);
     updateEntry(chat);
     chats_.insert(key, chat);
-    sidebar_->addItem(chat.entry);
+    qsizetype insertion = sidebar_->count();
+    if (chatMarks_.value(key).pinned) {
+        insertion = 0;
+        while (insertion < sidebar_->count() &&
+            chatMarks_.value(sidebar_->item(insertion)->data(Qt::UserRole).toString()).pinned) ++insertion;
+    }
+    sidebar_->insertItem(insertion, chat.entry);
+    filterChats();
     return key;
 }
 
 void ChatWindow::updateEntry(Conversation& chat) {
     QString text = chat.room ? QStringLiteral("# ") + chat.name : chat.name == self_ ? tr("Notes") : chat.name;
+    const auto mark = chatMarks_.value(chat.entry->data(Qt::UserRole).toString());
+    if (mark.favorite) text.prepend(QStringLiteral("★ "));
+    if (mark.pinned) text.prepend(QStringLiteral("◆ "));
     if (chat.unread) {
         text += tr(" (%1 unread)").arg(chat.unread);
     }
@@ -992,7 +1062,15 @@ void ChatWindow::updateEntry(Conversation& chat) {
     chat.entry->setText(text);
 }
 
+void ChatWindow::selectChat(const QString& key) {
+    const auto chat = chats_.constFind(key);
+    if (chat == chats_.cend()) return;
+    if (chat->entry->isHidden()) chatFilter_->setCurrentIndex(0);
+    sidebar_->setCurrentItem(chat->entry);
+}
+
 void ChatWindow::chooseChat() {
+    previewedFile_ = 0;
     mediaPreview_->reset();
     conversationBody_->setCurrentIndex(0);
     const auto* entry = sidebar_->currentItem();
@@ -1053,7 +1131,9 @@ void ChatWindow::sendMessage() {
     }
     if (body.trimmed().isEmpty()) return;
     QByteArray wire;
-    if (chat->replyTo != 0) {
+    if (chat->room && connection_.supportsRoomActions()) {
+        wire = "POST2 " + chat->name.toLatin1() + ' ' + QByteArray::number(chat->replyTo) + ' ' + encoded;
+    } else if (chat->replyTo != 0) {
         wire = "REPLY " + chat->name.toLatin1() + ' ' + QByteArray::number(chat->replyTo) + ' ' + encoded;
     } else {
         wire = (chat->room ? "POST " : "SEND2 ") + chat->name.toLatin1() + ' ' + encoded;
@@ -1171,6 +1251,16 @@ void ChatWindow::saveAttachment(const QUrl& link) {
 }
 
 void ChatWindow::previewAttachment(quint64 id) {
+    if (!savedAttachments_.contains(id)) {
+        const auto attachment = attachments_.cachedFile(id);
+        if (attachment && mediaPreview_->openCached(attachment->name, attachment->contents)) {
+            previewedFile_ = id;
+            conversationBody_->setCurrentWidget(mediaPreview_);
+        } else {
+            feedback_->setText(tr("Could not preview the attachment."));
+        }
+        return;
+    }
     const QFileInfo file(savedAttachments_.value(id));
     if (!file.isFile()) {
         savedAttachments_.remove(id);
@@ -1179,6 +1269,7 @@ void ChatWindow::previewAttachment(quint64 id) {
         return;
     }
     if (mediaPreview_->openFile(file.absoluteFilePath())) {
+        previewedFile_ = id;
         conversationBody_->setCurrentWidget(mediaPreview_);
     } else {
         const auto folder = QUrl::fromLocalFile(file.absolutePath());
@@ -1241,10 +1332,11 @@ void ChatWindow::finishRequest(const QString& error) {
 
 void ChatWindow::runChatRequests() {
     auto chat = chats_.find(activeChat_);
-    if (!signedIn_ || pending_.command != Command::none || chat == chats_.end() || chat->room) {
+    if (!signedIn_ || pending_.command != Command::none || chat == chats_.end() ||
+        (chat->room && !connection_.supportsRoomActions())) {
         return;
     }
-    if (account_ && !chat->historyLoaded) {
+    if (account_ && !chat->room && !chat->historyLoaded) {
         history_.clear();
         chat->historyLoaded = true;
         request("HISTORY " + chat->name.toLatin1(), {Command::history, activeChat_, {}, 0});
@@ -1274,7 +1366,7 @@ void ChatWindow::refreshControls() {
         : chat->name == self_ ? tr("Notes") : chat->name;
     chatTitle_->setText(title);
     chatTitle_->setToolTip(title);
-    conversationTabs_->setVisible(hasChat && !chat->room);
+    conversationTabs_->setVisible(hasChat);
     disconnectAction_->setEnabled(signedIn_);
     findAction_->setEnabled(hasChat && reading);
     findButton_->setVisible(hasChat && reading);
@@ -1291,12 +1383,17 @@ void ChatWindow::refreshControls() {
     removeAttachment_->setEnabled(staged && attachmentDraft_->currentRow() >= 0 && activeChat_ != attachmentBatchChat_);
     attach_->setEnabled(signedIn_ && (attachments_.isSending() || (hasChat && connection_.supportsFiles())));
     attach_->setText(attachments_.isSending() ? tr("Cancel file") : tr("Attach file…"));
+    voice_->setEnabled(voiceRecorder_->active() || (hasChat && connection_.supportsFiles() &&
+        activeChat_ != attachmentBatchChat_));
+    voice_->setText(voiceRecorder_->active() ? tr("Stop recording") : tr("Record voice"));
     attach_->setToolTip(!connection_.supportsFiles() ? tr("This server does not support attachments.")
         : tr("Select files, add a caption, then send."));
     newChat_->setEnabled(idle);
     joinRoom_->setEnabled(idle);
     leaveRoom_->setVisible(hasChat && chat->room);
     leaveRoom_->setEnabled(idle);
+    roomMembers_->setVisible(hasChat && chat->room && connection_.supportsRoomActions());
+    roomMembers_->setEnabled(idle);
 }
 
 void ChatWindow::appendMessage(const QString& key, Message message, bool incoming) {
@@ -1342,20 +1439,24 @@ ChatWindow::Message* ChatWindow::findMessage(qint64 id) {
 
 void ChatWindow::handleMessage(const QByteArray& command, const QByteArray& fields) {
     auto rest = fields;
-    const bool room = command == "ROOM";
+    const bool room = command == "ROOM" || command == "ROOM2";
+    const bool identified = command == "MSG2" || command == "ROOM2";
     const auto roomName = room ? QString::fromLatin1(takeField(rest)) : QString{};
-    const auto id = command == "MSG2" ? takeField(rest).toLongLong() : 0;
+    const auto id = identified ? takeField(rest).toLongLong() : 0;
     const auto sender = QString::fromLatin1(takeField(rest));
-    const auto reply = command == "MSG2" ? takeField(rest).toLongLong() : 0;
-    if (!validName(sender) || (room && !validName(roomName)) || (command == "MSG2" && id == 0)) {
+    const auto reply = identified ? takeField(rest).toLongLong() : 0;
+    const auto sentAt = command == "ROOM2" ? takeField(rest).toLongLong() : 0;
+    if (!validName(sender) || (room && !validName(roomName)) || (identified && id == 0)) {
         return;
     }
     if (id != 0 && findMessage(id)) {
         return;
     }
     const auto key = ensureChat(room ? roomName : sender, room);
-    appendMessage(key, {id, sender, QString::fromUtf8(rest), "SENT", false, reply}, true);
-    if (id != 0 && sender != self_) {
+    Message message{id, sender, QString::fromUtf8(rest), "SENT", false, reply};
+    message.sentAt = sentAt;
+    appendMessage(key, std::move(message), sender != self_ || !room);
+    if (!room && id != 0 && sender != self_) {
         connection_.send("ACK " + QByteArray::number(id));
     }
     scheduleChatRequests();
@@ -1379,9 +1480,19 @@ void ChatWindow::updateMessage(const QByteArray& command, const QByteArray& fiel
         message->deleted = command == "DELETED";
         message->body = QString::fromUtf8(rest);
         if (message->deleted) {
+            if (message->attachmentId != 0) {
+                attachments_.forgetFile(message->attachmentId);
+                savedAttachments_.remove(message->attachmentId);
+                if (previewedFile_ == message->attachmentId) {
+                    previewedFile_ = 0;
+                    mediaPreview_->reset();
+                    conversationBody_->setCurrentIndex(conversationTabs_->currentIndex());
+                }
+            }
             message->pinned = false;
             message->senderReaction.clear();
             message->recipientReaction.clear();
+            message->roomReactions.clear();
             message->forwardedFrom.clear();
             message->forwardedAnonymously = false;
         }
@@ -1473,11 +1584,75 @@ void ChatWindow::handleResponse(const QByteArray& line) {
         } else {
             finishRequest(chatError(fields));
         }
-    } else if (command == "MSG2" || command == "MSG" || command == "ROOM") {
+    } else if (command == "MSG2" || command == "MSG" || command == "ROOM" || command == "ROOM2") {
         handleMessage(command, fields);
+    } else if (command == "ROOM_MEMBER") {
+        const auto room = QString::fromLatin1(takeField(fields));
+        const auto change = takeField(fields);
+        const auto name = QString::fromLatin1(fields);
+        const auto key = chatKey(room, true);
+        if (chats_.contains(key) && validName(name) && (change == "JOIN" || change == "LEAVE")) {
+            Message notice;
+            notice.system = true;
+            notice.body = change == "JOIN" ? tr("%1 joined the room.").arg(name) : tr("%1 left the room.").arg(name);
+            appendMessage(key, std::move(notice), false);
+        }
+    } else if (command == "ROOM_DETAIL") {
+        const auto id = takeField(fields).toLongLong();
+        const auto pin = takeField(fields);
+        const auto own = takeField(fields);
+        if (auto* message = findMessage(id); message && (pin == "0" || pin == "1")) {
+            const auto prior = message->roomReactions;
+            message->pinned = pin == "1";
+            message->senderReaction = own;
+            message->roomReactions = fields.isEmpty() ? QList<QByteArray>{} : fields.split(' ');
+            if (message->sender == self_ && std::any_of(message->roomReactions.cbegin(), message->roomReactions.cend(),
+                [&prior, &own](const QByteArray& code) { return code != own && !prior.contains(code); })) {
+                for (auto chat = chats_.begin(); chat != chats_.end(); ++chat) {
+                    if (chat->room && std::any_of(chat->messages.cbegin(), chat->messages.cend(),
+                        [id](const Message& entry) { return entry.id == id; })) {
+                        chat->unreadReactions.insert(id);
+                        updateEntry(*chat);
+                        notifyIncoming(chat.key(), message->body, id);
+                        break;
+                    }
+                }
+            }
+            renderChat();
+        }
     } else if (command == "STATE") {
         const auto id = takeField(fields).toLongLong();
         handleState(id, fields);
+    } else if (command == "FILE_MESSAGE") {
+        const auto upload = takeField(fields).toULongLong();
+        const auto id = takeField(fields).toLongLong();
+        const auto sentAt = fields.toLongLong();
+        if (upload == 0 || id >= 0 || sentAt <= 0) return;
+        for (auto& chat : chats_) {
+            const auto file = std::find_if(chat.messages.begin(), chat.messages.end(), [upload](const Message& entry) {
+                return entry.attachmentId == upload;
+            });
+            if (file != chat.messages.end() && file->id == 0) {
+                file->id = id;
+                file->sentAt = sentAt;
+                if (chat.room && file->sender != self_) file->status = "SENT";
+                renderChat();
+                scheduleChatRequests();
+                break;
+            }
+        }
+    } else if (command == "SENT_AT") {
+        const auto id = takeField(fields).toLongLong();
+        const auto when = fields.toLongLong();
+        if (id != 0 && when > 0) {
+            for (auto& saved : history_) {
+                if (saved.id == id) { saved.sentAt = when; break; }
+            }
+            if (auto* message = findMessage(id)) {
+                message->sentAt = when;
+                renderChat();
+            }
+        }
     } else if (command == "DETAIL") {
         applyMessageDetails(fields);
     } else if (command == "FORWARDED" && pending_.command == Command::forward) {
@@ -1550,9 +1725,22 @@ void ChatWindow::handleResponse(const QByteArray& line) {
             finishRequest();
             QTimer::singleShot(0, this, &ChatWindow::showBlockedUsers);
         }
+    } else if (pending_.command == Command::roomMembers || pending_.command == Command::readers) {
+        const bool members = pending_.command == Command::roomMembers;
+        const auto id = members ? pending_.chat.mid(1).toLatin1() : QByteArray::number(pending_.messageId);
+        if (command == (members ? "MEMBER" : "READER") && takeField(fields) == id &&
+            requestedNames_.size() < 500 && validName(QString::fromLatin1(fields))) {
+            requestedNames_.append(QString::fromLatin1(fields));
+        } else if (line == (members ? "OK MEMBERS " : "OK READERS ") + id) {
+            auto names = std::exchange(requestedNames_, {});
+            names.sort(Qt::CaseInsensitive);
+            const auto title = members ? tr("Room members") : tr("Read by");
+            finishRequest();
+            QTimer::singleShot(0, this, [this, names, title] { if (signedIn_) showNames(title, names); });
+        }
     } else if (line == "OK JOIN " + pending_.chat.mid(1).toLatin1() && pending_.command == Command::join) {
         const auto key = ensureChat(pending_.chat.mid(1), true);
-        sidebar_->setCurrentItem(chats_[key].entry);
+        selectChat(key);
         composer_->setFocus();
         finishRequest();
     } else if (line == "OK LEAVE " + pending_.chat.mid(1).toLatin1() && pending_.command == Command::leave) {
@@ -1563,6 +1751,14 @@ void ChatWindow::handleResponse(const QByteArray& line) {
         finishRequest();
     } else if (line == "OK POST " + pending_.chat.mid(1).toLatin1() && pending_.command == Command::send) {
         completeSend(0);
+    } else if (line == "OK POST2 " + pending_.chat.mid(1).toLatin1() && pending_.command == Command::send) {
+        auto& chat = chats_[pending_.chat];
+        if (chat.draft == pending_.body) {
+            chat.draft.clear();
+            if (activeChat_ == pending_.chat) composer_->clear();
+        }
+        chat.replyTo = 0;
+        finishRequest();
     }
 }
 
@@ -1626,15 +1822,19 @@ void ChatWindow::renderChat(bool scrollToEnd) {
         header.setProperty(messageRowProperty, static_cast<int>(i));
         cursor.setBlockFormat(header);
         auto label = message.sender == self_ ? tr("You") : message.sender;
-        if (message.sender == self_ && !message.status.isEmpty()) {
+        if (message.sender == self_ && !chat->room && !message.status.isEmpty()) {
             const auto state = message.status == "READ" ? tr("Read")
                 : message.status == "DELIVERED" ? tr("Delivered") : tr("Sent");
             label += QStringLiteral(" · ") + state;
         }
+        if (message.sentAt > 0) {
+            label += QStringLiteral(" · ") +
+                QLocale().toString(QDateTime::fromSecsSinceEpoch(message.sentAt), QLocale::ShortFormat);
+        }
         if (message.pinned && !message.deleted) {
             label += QStringLiteral(" · ") + tr("Pinned");
         }
-        cursor.insertText(label, author);
+        if (!message.system) cursor.insertText(label, author);
         if (message.replyTo != 0 && !message.deleted) {
             cursor.insertText(QStringLiteral(" · "), normal);
             auto link = normal;
@@ -1654,17 +1854,19 @@ void ChatWindow::renderChat(bool scrollToEnd) {
             cursor.insertText(message.forwardedFrom, link);
         }
         if (!message.deleted) {
-            for (const auto* code : {&message.senderReaction, &message.recipientReaction}) {
-                const auto emoji = reactionIcon(*code);
+            const auto reactions = chat->room ? message.roomReactions :
+                QList<QByteArray>{message.senderReaction, message.recipientReaction};
+            for (const auto& code : reactions) {
+                const auto emoji = reactionIcon(code);
                 if (emoji.isEmpty()) continue;
                 cursor.insertText(QStringLiteral(" "), normal);
-                const auto& pixmap = reactionPixmap(*code);
+                const auto& pixmap = reactionPixmap(code);
                 if (pixmap.isNull()) {
                     cursor.insertText(emoji, normal);
                     continue;
                 }
                 QTextImageFormat reaction;
-                reaction.setName(QStringLiteral("termess-emoji:/%1.png").arg(QString::fromLatin1(*code)));
+                reaction.setName(QStringLiteral("termess-emoji:/%1.png").arg(QString::fromLatin1(code)));
                 reaction.setProperty(QTextFormat::ImageAltText, emoji);
                 reaction.setWidth(fontMetrics().height());
                 reaction.setHeight(fontMetrics().height());
@@ -1677,7 +1879,7 @@ void ChatWindow::renderChat(bool scrollToEnd) {
         body.setProperty(messageRowProperty, static_cast<int>(i));
         cursor.insertBlock(body, normal);
         bodyOffsets_.append(cursor.position());
-        if (message.attachmentId != 0) {
+        if (message.attachmentId != 0 && !message.deleted) {
             cursor.insertText(message.body, normal);
             if (!message.attachmentCaption.isEmpty()) {
                 cursor.insertText(QStringLiteral(" · ") + message.attachmentCaption, normal);
@@ -1689,6 +1891,14 @@ void ChatWindow::renderChat(bool scrollToEnd) {
             link.setForeground(palette().link());
             link.setFontUnderline(true);
             cursor.insertText(savedAttachments_.contains(message.attachmentId) ? tr("View saved file") : tr("Save file"), link);
+            if (!savedAttachments_.contains(message.attachmentId)) {
+                const auto attachment = attachments_.cachedFile(message.attachmentId);
+                if (attachment && MediaPreview::isMediaName(attachment->name)) {
+                    cursor.insertText(QStringLiteral(" · "), normal);
+                    link.setAnchorHref(QStringLiteral("termess-media:%1").arg(message.attachmentId));
+                    cursor.insertText(tr("Preview"), link);
+                }
+            }
         } else {
             cursor.insertText(message.deleted ? tr("Message deleted") : message.body, normal);
         }
