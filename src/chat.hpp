@@ -55,11 +55,13 @@ struct Client {
 
 class Chat {
 public:
-    Chat(std::vector<Client>& clients, Storage* storage) : clients(clients), storage(storage) {}
+    Chat(std::vector<Client>& clients, Storage* storage);
     void handle(Client& client, std::string_view line);
     void leave(Client& client);
     bool hasFileUploads() const;
     void expireFileUploads();
+    bool hasExpiringMessages() const { return nextExpiry != 0; }
+    void expireMessages();
 
 private:
     std::vector<Client>& clients;
@@ -67,11 +69,13 @@ private:
     std::deque<Message> recent;
     std::int64_t nextGuestId = -1;
     std::uint64_t nextFileId = 1;
+    std::int64_t nextExpiry = 0;
+    std::map<std::string, int, std::less<>> liveTimers;
 
     Client* findClient(std::string_view name);
     void registerClient(Client& client, std::string_view command, std::string_view args);
     void sendPrivate(Client& client, std::string_view command, std::string_view args,
-                     std::string_view forwardedFrom = {});
+                     std::string_view forwardedFrom = {}, std::string_view pollOptions = {});
     void forwardMessage(Client& client, std::string_view args);
     void updateMessageDetails(Client& client, std::string_view command, std::string_view args);
     void storeMessage(const Message& message);
@@ -80,9 +84,16 @@ private:
     void setBlocked(Client& client, std::string_view peer, bool blocked);
     bool blocksSender(const Client* peer, std::string_view recipient, std::string_view sender) const;
     void search(Client& client, std::string_view prefix);
-    void group(Client& client, std::string_view command, std::string_view args);
+    void group(Client& client, std::string_view command, std::string_view args, std::string_view pollOptions = {});
     void announceRoomPresence(const Client& client, std::string_view room, bool joined);
     void updateRoomMessage(Client& client, Message& message, std::string_view command, std::string_view value);
+    void configureTimer(Client& client, std::string_view args);
+    int timerSeconds(const Client& client, std::string_view target, bool room) const;
+    void scheduleExpiry(const Message& message);
+    void remember(Message message);
+    void createPoll(Client& client, std::string_view args);
+    void voteInPoll(Client& client, std::string_view args);
+    void queuePoll(Client& client, const Message& message) const;
     void profile(Client& client, std::string_view command, std::string_view args);
     void history(Client& client, std::string_view peer);
     void handleFile(Client& client, std::string_view args);

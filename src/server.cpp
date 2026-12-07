@@ -133,7 +133,7 @@ int serve(int listener, std::size_t clientLimit, Storage* storage, SSL_CTX* ctx)
     for (;;) {
         watched.clear();
         watched.push_back({listener, POLLIN, 0});
-        int timeout = chat.hasFileUploads() ? 1000 : -1;
+        int timeout = chat.hasFileUploads() || chat.hasExpiringMessages() ? 1000 : -1;
         for (const auto& client : clients) {
             short events = client.closeAfterWrite ? 0 : (client.readEvent ? client.readEvent : POLLIN);
             if (!client.output.empty()) {
@@ -159,6 +159,7 @@ int serve(int listener, std::size_t clientLimit, Storage* storage, SSL_CTX* ctx)
             std::cerr << "Listener stopped working.\n";
             break;
         }
+        chat.expireMessages();
         for (std::size_t index = 0; index < clients.size(); ++index) {
             auto& client = clients[index];
             const short events = watched[index + 1].revents;

@@ -11,6 +11,7 @@
 #include <QMediaPlayer>
 #include <QMimeDatabase>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QStackedWidget>
 #include <QTemporaryFile>
@@ -53,9 +54,7 @@ MediaPreview::MediaPreview(QWidget* parent) : QWidget(parent) {
     zoom_->setValue(100);
     imageTools->addWidget(zoom_, 1);
     imageLayout->addLayout(imageTools);
-    connect(fit, &QPushButton::clicked, this, [this] {
-        image_->fitInView(scene_->sceneRect(), Qt::KeepAspectRatio);
-    });
+    connect(fit, &QPushButton::clicked, this, &MediaPreview::fitImage);
     connect(zoom_, &QSlider::valueChanged, this, [this](int value) {
         image_->resetTransform();
         image_->scale(value / 100.0, value / 100.0);
@@ -121,9 +120,7 @@ bool MediaPreview::openFile(const QString& path) {
             zoom_->setValue(100);
             image_->resetTransform();
             body_->setCurrentIndex(0);
-            QMetaObject::invokeMethod(this, [this] {
-                if (!scene_->items().isEmpty()) image_->fitInView(scene_->sceneRect(), Qt::KeepAspectRatio);
-            }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, &MediaPreview::fitImage, Qt::QueuedConnection);
             return true;
         }
     }
@@ -141,6 +138,13 @@ bool MediaPreview::isMediaName(const QString& name) {
     const auto mime = QMimeDatabase().mimeTypeForFile(name, QMimeDatabase::MatchExtension).name();
     return mime.startsWith(QLatin1String("image/")) || mime.startsWith(QLatin1String("audio/")) ||
            mime.startsWith(QLatin1String("video/"));
+}
+
+void MediaPreview::fitImage() {
+    if (scene_->items().isEmpty()) return;
+    image_->fitInView(scene_->sceneRect(), Qt::KeepAspectRatio);
+    const QSignalBlocker blocker(zoom_);
+    zoom_->setValue(qRound(100.0 * image_->transform().m11()));
 }
 
 bool MediaPreview::openCached(const QString& name, const QByteArray& contents) {

@@ -18,10 +18,12 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QTextBlock>
 #include <QTextBrowser>
 #include <QTreeWidget>
@@ -326,12 +328,13 @@ QWidget* ChatWindow::buildPinnedBar() {
 
 void ChatWindow::updatePinnedPreview(const Conversation* chat) {
     if (chat) {
-        const auto latest = std::find_if(chat->messages.crbegin(), chat->messages.crend(),
-            [](const Message& message) { return message.pinned && !message.deleted; });
-        if (latest != chat->messages.crend()) {
+        const auto pinned = pinnedByDate(*chat);
+        if (!pinned.isEmpty()) {
+            const auto* latest = pinned.first();
             pinnedPreviewId_ = latest->id;
-            pinnedPreview_->setText(messagePreview(latest->body));
-            pinnedPreview_->setToolTip(latest->body.toHtmlEscaped());
+            const auto& text = latest->attachmentCaption.isEmpty() ? latest->body : latest->attachmentCaption;
+            pinnedPreview_->setText(messagePreview(text));
+            pinnedPreview_->setToolTip(text.toHtmlEscaped());
             pinnedBar_->show();
             return;
         }
@@ -463,7 +466,16 @@ void ChatWindow::hideMessage(qint64 id) {
         QSettings().setValue(hiddenMessagesSetting_, persisted);
     }
     for (auto& chat : chats_) {
-        chat.messages.removeIf([id](const Message& entry) { return entry.id == id; });
+        const auto message = std::find_if(chat.messages.begin(), chat.messages.end(),
+            [id](const Message& entry) { return entry.id == id; });
+        if (message != chat.messages.end()) {
+            const auto row = message - chat.messages.begin();
+            chat.messages.erase(message);
+            if (row < chat.firstUnreadRow) --chat.firstUnreadRow;
+            if (chat.firstUnreadRow >= chat.messages.size()) chat.firstUnreadRow = -1;
+            chat.unreadReactions.remove(id);
+            updateEntry(chat);
+        }
         if (chat.replyTo == id) {
             chat.replyTo = 0;
         }
@@ -615,6 +627,107 @@ void ChatWindow::showNames(const QString& title, const QStringList& names) {
     dialog.exec();
 }
 
+void ChatWindow::showTimerOptions() {
+    const auto key = activeChat_;
+    const auto chat = chats_.constFind(key);
+    if (chat == chats_.cend() || !connection_.supportsRoomActions()) return;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Message timer"));
+    auto* layout = new QFormLayout(&dialog);
+    auto* scope = new QComboBox;
+    scope->addItems({tr("Next text message"), tr("Entire chat")});
+    layout->addRow(tr("Apply to"), scope);
+    auto* seconds = new QSpinBox;
+    seconds->setRange(0, 86400);
+    seconds->setSuffix(tr(" s"));
+    seconds->setSpecialValueText(tr("Off"));
+    const int next = chat->sendTimer >= 0 ? chat->sendTimer : chat->sharedTimer;
+    const int shared = chat->sharedTimer;
+    seconds->setValue(next);
+    connect(scope, &QComboBox::currentIndexChanged, &dialog, [seconds, next, shared](int index) {
+        seconds->setValue(index == 0 ? next : shared);
+    });
+    layout->addRow(tr("Delete after sending"), seconds);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted || !signedIn_ || !chats_.contains(key)) return;
+    auto& target = chats_[key];
+    if (scope->currentIndex() == 0) {
+        target.sendTimer = seconds->value();
+        refreshControls();
+    } else {
+        auto command = QByteArray(target.room ? "CHAT_TTL ROOM " : "CHAT_TTL USER ") +
+            target.name.toLatin1() + ' ' + QByteArray::number(seconds->value());
+        request(command, {Command::chatTimer, key, {}, 0});
+    }
+}
+
+void ChatWindow::createPoll() {
+    const auto key = activeChat_;
+    if (!signedIn_ || !chats_.contains(key) || !connection_.supportsRoomActions()) return;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("New poll"));
+    auto* layout = new QFormLayout(&dialog);
+    auto* question = new QLineEdit;
+    question->setMaxLength(200);
+    layout->addRow(tr("Question"), question);
+    auto* choices = new QPlainTextEdit;
+    choices->setPlaceholderText(tr("Enter 2–6 options, one per line."));
+    layout->addRow(tr("Options"), choices);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addRow(buttons);
+    auto* hint = new QLabel;
+    hint->setWordWrap(true);
+    layout->addRow(hint);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        QStringList options;
+        for (const auto& line : choices->toPlainText().split(QLatin1Char('\n'))) {
+            const auto value = line.simplified();
+            if (!value.isEmpty()) options.append(value);
+        }
+        const auto title = question->text().simplified();
+        const auto definition = title + QLatin1Char('|') + options.join(QLatin1Char('|'));
+        const QSet<QString> unique(options.cbegin(), options.cend());
+        if (title.isEmpty() || title.contains(QLatin1Char('|')) || title.toUtf8().size() > 200 ||
+            options.size() < 2 || options.size() > 6 || unique.size() != options.size() ||
+            definition.toUtf8().size() > 720 || std::any_of(options.cbegin(), options.cend(), [](const QString& text) {
+                return text.contains(QLatin1Char('|')) || text.toUtf8().size() > 100;
+            })) {
+            hint->setText(tr("Use a question and 2–6 distinct options. Keep each option short and omit vertical bars."));
+            return;
+        }
+        if (signedIn_ && chats_.contains(key)) {
+            const auto& chat = chats_[key];
+            const auto wire = QByteArray(chat.room ? "POLL_CREATE ROOM " : "POLL_CREATE USER ") +
+                chat.name.toLatin1() + ' ' + definition.toUtf8();
+            if (request(wire, {Command::pollCreate, key, title, 0})) dialog.accept();
+            else hint->setText(tr("Wait for the current request to finish."));
+        }
+    });
+    dialog.resize(380, 260);
+    dialog.exec();
+}
+
+void ChatWindow::showPoll(qint64 id) {
+    const auto* message = findMessage(id);
+    if (!message || message->deleted || message->pollOptions.isEmpty()) return;
+    QStringList options;
+    for (qsizetype i = 0; i < message->pollOptions.size(); ++i) {
+        options.append(tr("%1. %2 (%3)").arg(i + 1).arg(message->pollOptions.at(i)).arg(message->pollVotes.value(i)));
+    }
+    bool accepted = false;
+    const auto key = activeChat_;
+    const auto picked = QInputDialog::getItem(this, tr("Poll"), message->body, options,
+        qMax(0, message->ownVote), false, &accepted);
+    const auto choice = options.indexOf(picked);
+    if (accepted && choice >= 0 && activeChat_ == key) {
+        request("VOTE " + QByteArray::number(id) + ' ' + QByteArray::number(choice), {Command::pollVote, key, {}, id});
+    }
+}
+
 void ChatWindow::sendMessageAction(qint64 id, Command command, const QByteArray& reaction) {
     if (!signedIn_ || !connection_.supportsChatActions()) {
         return;
@@ -715,6 +828,11 @@ void ChatWindow::forwardMessage(qint64 id, quint64 attachmentId) {
 }
 
 void ChatWindow::openMessageLink(const QUrl& link) {
+    if (link.scheme() == QStringLiteral("termess-poll")) {
+        const auto id = link.path().toLongLong();
+        if (id != 0) showPoll(id);
+        return;
+    }
     if (link.scheme() == QStringLiteral("termess-media")) {
         const auto id = link.path().toULongLong();
         if (id > 0) previewAttachment(id);
@@ -761,12 +879,10 @@ void ChatWindow::showPinnedMessages() {
     auto* list = new QListWidget;
     list->setWordWrap(true);
     layout->addWidget(list, 1);
-    for (auto it = chat->messages.crbegin(); it != chat->messages.crend(); ++it) {
-        const auto& message = *it;
-        if (message.pinned && !message.deleted) {
-            auto* item = new QListWidgetItem(message.sender + QStringLiteral(" · ") + messagePreview(message.body), list);
-            item->setData(Qt::UserRole, message.id);
-        }
+    for (const auto* message : pinnedByDate(*chat)) {
+        const auto& text = message->attachmentCaption.isEmpty() ? message->body : message->attachmentCaption;
+        auto* item = new QListWidgetItem(message->sender + QStringLiteral(" · ") + messagePreview(text), list);
+        item->setData(Qt::UserRole, message->id);
     }
     if (list->count() == 0) return;
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
@@ -787,6 +903,17 @@ void ChatWindow::showPinnedMessages() {
         if (result == QDialog::Accepted) jumpToMessage(id);
         else if (result == 2) sendMessageAction(id, Command::unpin);
     }
+}
+
+QList<const ChatWindow::Message*> ChatWindow::pinnedByDate(const Conversation& chat) const {
+    QList<const Message*> pinned;
+    for (auto message = chat.messages.crbegin(); message != chat.messages.crend(); ++message) {
+        if (message->pinned && !message->deleted) pinned.append(&*message);
+    }
+    std::stable_sort(pinned.begin(), pinned.end(), [](const Message* a, const Message* b) {
+        return a->sentAt > b->sentAt;
+    });
+    return pinned;
 }
 
 void ChatWindow::jumpToMessage(qint64 id) {

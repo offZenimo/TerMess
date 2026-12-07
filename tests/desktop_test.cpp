@@ -1,5 +1,6 @@
 #include "appearance.hpp"
 #include "chat_window.hpp"
+#include "media_preview.hpp"
 #include "server_connection.hpp"
 
 #include <QAction>
@@ -7,10 +8,13 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QDialog>
+#include <QBuffer>
 #include <QDragEnterEvent>
 #include <QDir>
 #include <QFileDialog>
 #include <QInputDialog>
+#include <QGraphicsView>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -21,6 +25,7 @@
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QSignalSpy>
+#include <QSlider>
 #include <QSpinBox>
 #include <QTabBar>
 #include <QTcpServer>
@@ -141,12 +146,35 @@ private slots:
     void receivesFragmentedFramesAndRejectsOversizedResponse();
     void clientShowsSignInErrorAndCanRetry();
     void loadsBundledReactionFont();
+    void previewsCachedImageAtOriginalResolution();
     void acknowledgesArrivalAndReadsOnlyVisibleMessages();
     void chatsWithExistingServer();
 };
 
 void DesktopTest::loadsBundledReactionFont() {
     QCOMPARE(reactionFontFamily(), QStringLiteral("TerMess Reactions"));
+}
+
+void DesktopTest::previewsCachedImageAtOriginalResolution() {
+    QImage original(1024, 640, QImage::Format_RGB32);
+    original.fill(Qt::darkGreen);
+    QByteArray image;
+    QBuffer buffer(&image);
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(original.save(&buffer, "PNG"));
+
+    MediaPreview preview;
+    preview.resize(500, 300);
+    preview.show();
+    QVERIFY(preview.openCached(QStringLiteral("image.png"), image));
+    auto* viewport = preview.findChild<QGraphicsView*>();
+    auto* zoom = preview.findChild<QSlider*>(QStringLiteral("imageZoom"));
+    QVERIFY(viewport && zoom);
+    QCOMPARE(viewport->scene()->sceneRect().size(), QSizeF(original.size()));
+    zoom->setValue(200);
+    QCOMPARE(viewport->transform().m11(), 2.0);
+    preview.reset();
+    QCOMPARE(viewport->scene()->items().size(), 0);
 }
 
 void DesktopTest::acknowledgesArrivalAndReadsOnlyVisibleMessages() {
@@ -173,6 +201,9 @@ void DesktopTest::acknowledgesArrivalAndReadsOnlyVisibleMessages() {
     window.activateWindow();
     QTRY_VERIFY(window.isActiveWindow());
     chats->setCurrentRow(0);
+    QTRY_VERIFY(peer->canReadLine());
+    QCOMPARE(peer->readLine(), QByteArray("CHAT_TTL USER bob\n"));
+    peer->write("TIMER USER bob 0\nOK CHAT_TTL\n");
     QTRY_VERIFY(peer->canReadLine());
     QCOMPARE(peer->readLine(), QByteArray("READ -1\n"));
     peer->write("OK READ -1\n");
@@ -455,7 +486,7 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_COMPARE(attach->text(), QStringLiteral("Attach file…"));
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, QStringLiteral("данные.bin"), QStringLiteral("Pin message")));
-    QTRY_VERIFY(widget<QPushButton>(alice, "pinnedPreview")->text().contains(QStringLiteral("данные.bin")));
+    QTRY_COMPARE(widget<QPushButton>(alice, "pinnedPreview")->text(), caption);
     const QRegularExpression linkPattern(QStringLiteral(R"rx(href="(termess-attachment:[0-9]+)")rx"));
     const auto link = linkPattern.match(bobsTranscript->toHtml());
     QVERIFY(link.hasMatch());
@@ -477,6 +508,7 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_COMPARE(bobsChats->count(), 2);
     auto* alicesChats = widget<QListWidget>(alice, "chatList");
     QTRY_COMPARE(alicesChats->count(), 2);
+    QTRY_VERIFY(aliceSend->isEnabled());
     sendMessage(alice, QStringLiteral("Hello room"));
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("Hello room")));
     QTRY_VERIFY(!bobsTranscript->toPlainText().contains(QStringLiteral("данные.bin")));

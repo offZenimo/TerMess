@@ -58,7 +58,11 @@ private:
         bool forwardedAnonymously = false;
         QString attachmentCaption{};
         qint64 sentAt = 0;
+        qint64 expiresAt = 0;
         QList<QByteArray> roomReactions{};
+        QStringList pollOptions{};
+        QList<int> pollVotes{};
+        int ownVote = -1;
         bool system = false;
     };
 
@@ -74,6 +78,9 @@ private:
         unsigned unread = 0;
         qsizetype firstUnreadRow = -1;
         QSet<qint64> unreadReactions;
+        int sendTimer = -1;
+        int sharedTimer = 0;
+        bool timerLoaded = false;
     };
 
     struct SearchMatch {
@@ -96,7 +103,7 @@ private:
     static constexpr int messageRowProperty = QTextFormat::UserProperty + 2;
 
     enum class Command { none, send, join, leave, history, read, pin, unpin, react, forward, remove,
-                         block, unblock, blockedList, roomMembers, readers };
+                         block, unblock, blockedList, roomMembers, readers, chatTimer, pollCreate, pollVote };
     struct Request {
         Command command = Command::none;
         QString chat;
@@ -124,6 +131,9 @@ private:
     void addChat(bool room);
     void leaveRoom();
     void showNames(const QString& title, const QStringList& names);
+    void showTimerOptions();
+    void createPoll();
+    void showPoll(qint64 id);
     void chooseChat();
     void selectChat(const QString& key);
     void showChatMenu(const QPoint& point);
@@ -146,6 +156,7 @@ private:
     void saveImportantMarks();
     void renderImportantMessages();
     void showPinnedMessages();
+    QList<const Message*> pinnedByDate(const Conversation& chat) const;
     void updatePinnedPreview(const Conversation* chat);
     QString replySummary(qint64 id) const;
     void jumpToMessage(qint64 id);
@@ -233,6 +244,7 @@ private:
     QAction* minimizeAction_ = nullptr;
     QAction* notificationsAction_;
     QAction* privateNotificationsAction_;
+    QAction* newPollAction_;
     QSystemTrayIcon* tray_ = nullptr;
     QString notificationChat_;
     qint64 notificationReaction_ = 0;
@@ -249,6 +261,7 @@ private:
     QComboBox* importantSort_;
     QPushButton* findButton_;
     QPushButton* roomMembers_;
+    QPushButton* timerOptions_;
     QWidget* pinnedBar_;
     QPushButton* pinnedPreview_;
     QPushButton* pinnedMessages_;

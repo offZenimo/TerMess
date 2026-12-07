@@ -27,6 +27,7 @@ signals:
     void closed();
 
 private:
+    void fitImage();
     QStackedWidget* body_;
     QLabel* title_;
     QLabel* status_;

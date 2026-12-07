@@ -870,6 +870,126 @@
             <source>Preview</source>
             <translation>Предпросмотр</translation>
         </message>
+        <message>
+            <source>Timer</source>
+            <translation>Таймер</translation>
+        </message>
+        <message>
+            <source>Timer · %1 s</source>
+            <translation>Таймер · %1 с</translation>
+        </message>
+        <message>
+            <source>Message timer</source>
+            <translation>Таймер сообщения</translation>
+        </message>
+        <message>
+            <source>Next text message</source>
+            <translation>Следующее текстовое сообщение</translation>
+        </message>
+        <message>
+            <source>Entire chat</source>
+            <translation>Весь чат</translation>
+        </message>
+        <message>
+            <source>Apply to</source>
+            <translation>Применить к</translation>
+        </message>
+        <message>
+            <source> s</source>
+            <translation> с</translation>
+        </message>
+        <message>
+            <source>Off</source>
+            <translation>Выключен</translation>
+        </message>
+        <message>
+            <source>Delete after sending</source>
+            <translation>Удалить после отправки</translation>
+        </message>
+        <message>
+            <source>Deletes at %1</source>
+            <translation>Удалится в %1</translation>
+        </message>
+        <message>
+            <source>The server could not set the timer.</source>
+            <translation>Сервер не смог установить таймер.</translation>
+        </message>
+        <message>
+            <source>The server rejected the poll or vote.</source>
+            <translation>Сервер отклонил опрос или голос.</translation>
+        </message>
+        <message>
+            <source>New poll…</source>
+            <translation>Создать опрос…</translation>
+        </message>
+        <message>
+            <source>New poll</source>
+            <translation>Новый опрос</translation>
+        </message>
+        <message>
+            <source>Question</source>
+            <translation>Вопрос</translation>
+        </message>
+        <message>
+            <source>Options</source>
+            <translation>Варианты</translation>
+        </message>
+        <message>
+            <source>Enter 2–6 options, one per line.</source>
+            <translation>Введите от 2 до 6 вариантов, по одному на строку.</translation>
+        </message>
+        <message>
+            <source>Use a question and 2–6 distinct options. Keep each option short and omit vertical bars.</source>
+            <translation>Введите вопрос и от 2 до 6 разных вариантов. Варианты должны быть короткими и без вертикальных черт.</translation>
+        </message>
+        <message>
+            <source>Poll</source>
+            <translation>Опрос</translation>
+        </message>
+        <message>
+            <source>Poll results</source>
+            <translation>Результаты опроса</translation>
+        </message>
+        <message>
+            <source>Vote in poll</source>
+            <translation>Проголосовать</translation>
+        </message>
+        <message>
+            <source>%1. %2 (%3)</source>
+            <translation>%1. %2 (%3)</translation>
+        </message>
+        <message>
+            <source>&amp;Connection</source>
+            <translation>&amp;Подключение</translation>
+        </message>
+        <message>
+            <source>Server sign-in</source>
+            <translation>Вход на сервер</translation>
+        </message>
+        <message>
+            <source>Disconnect to change the server.</source>
+            <translation>Отключитесь, чтобы сменить сервер.</translation>
+        </message>
+        <message>
+            <source>Quick start</source>
+            <translation>Быстрый старт</translation>
+        </message>
+        <message>
+            <source>Enter the server address, port and your nickname. Leave the device key empty to join as a guest. For a local account, use the same private 64-digit lowercase hexadecimal key each time.
+
+Open a chat by nickname, or join a room by name. To send a file, choose it, add a caption and press Send.
+
+For direct Bluetooth chat, pair the devices in your system settings. In TerMess, one person accepts nearby requests and the other searches.
+
+In View, you can hide the text of messages in system notifications.</source>
+            <translation>Укажите адрес сервера, порт и ник. Для гостевого входа оставьте ключ устройства пустым. Для локального аккаунта каждый раз используйте один и тот же приватный ключ из 64 строчных шестнадцатеричных символов.
+
+Откройте чат по нику или комнату по её имени. Чтобы отправить файл, выберите его, добавьте подпись и нажмите «Отправить».
+
+Для прямого чата по Bluetooth сопрягите устройства в системных настройках. В TerMess один участник включает приём запросов поблизости, второй запускает поиск.
+
+Содержание системных уведомлений можно скрыть в меню «Вид».</translation>
+        </message>
     </context>
 <context>
     <name>AttachmentTransfer</name>

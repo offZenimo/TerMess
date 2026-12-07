@@ -2,6 +2,7 @@
 #include "protocol.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <limits>
 #include <utility>
@@ -10,6 +11,7 @@ namespace {
 
 constexpr std::size_t maxPendingBytes = 64 * 1024;
 constexpr std::size_t maxRecentMessages = 1024;
+constexpr std::size_t maxRecentTimedMessages = 4096;
 constexpr std::size_t maxRoomsPerClient = 16;
 
 std::pair<std::string_view, std::string_view> split(std::string_view input) {
@@ -67,10 +69,23 @@ std::int64_t unixSeconds() {
         std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
+void queueExpiry(Client& client, const Message& message) {
+    if (client.chatActions3 && message.expiresAt > 0) {
+        client.queue("EXPIRES_AT " + std::to_string(message.id) + " " + std::to_string(message.expiresAt));
+    }
+}
+
 void queueTimestamp(Client& client, const Message& message) {
     if (client.chatActions3 && message.sentAt > 0) {
         client.queue("SENT_AT " + std::to_string(message.id) + " " + std::to_string(message.sentAt));
     }
+    queueExpiry(client, message);
+}
+
+std::string conversationKey(std::string_view first, std::string_view second, bool room) {
+    if (room) return "R " + std::string(second);
+    if (first > second) std::swap(first, second);
+    return "U " + std::string(first) + " " + std::string(second);
 }
 
 void queueDetails(Client& client, const Message& message, bool includeEmpty = false) {
@@ -94,6 +109,10 @@ bool startsWith(std::string_view name, std::string_view prefix) {
 }
 
 }  // namespace
+
+Chat::Chat(std::vector<Client>& clients, Storage* storage) : clients(clients), storage(storage) {
+    if (storage) nextExpiry = storage->nextExpiry();
+}
 
 bool Client::canQueue(std::string_view line) const {
     return line.size() + 1 <= maxPendingBytes - output.size();
@@ -153,10 +172,20 @@ void Chat::registerClient(Client& client, std::string_view command, std::string_
 }
 
 void Chat::sendPrivate(Client& client, std::string_view command, std::string_view args,
-                       std::string_view forwardedFrom) {
+                       std::string_view forwardedFrom, std::string_view pollOptions) {
     auto [recipient, body] = split(args);
     std::int64_t replyTo = 0;
-    if (command == "REPLY") {
+    int seconds = -1;
+    if (command == "SEND_TTL") {
+        const auto [duration, rest] = split(body);
+        const auto [id, text] = split(rest);
+        body = text;
+        if (!client.chatActions3 || !options::parseInteger(duration, seconds, 0, 86400) ||
+            (id != "0" && !parseId(id, replyTo))) {
+            client.queue("ERR INVALID_TIMER");
+            return;
+        }
+    } else if (command == "REPLY") {
         const auto [id, text] = split(body);
         body = text;
         if (!parseId(id, replyTo)) {
@@ -183,7 +212,12 @@ void Chat::sendPrivate(Client& client, std::string_view command, std::string_vie
         return;
     }
     const bool durable = client.authenticated && !storage->profile(recipient).username.empty();
-    if (command == "SEND" && !durable) {
+    if (seconds < 0) seconds = timerSeconds(client, recipient, false);
+    if (seconds > 0 && !durable && recent.size() >= maxRecentTimedMessages) {
+        client.queue("ERR TIMER_LIMIT");
+        return;
+    }
+    if (command == "SEND" && !durable && seconds == 0) {
         if (peer == nullptr || !peer->queue("MSG " + client.name + " " + std::string(body))) {
             client.queue("ERR RECIPIENT_OFFLINE");
         } else {
@@ -206,7 +240,9 @@ void Chat::sendPrivate(Client& client, std::string_view command, std::string_vie
 
     Message message{0, client.name, std::string(recipient), std::string(body), replyTo};
     message.forwardedFrom = forwardedFrom;
+    message.pollOptions = pollOptions;
     message.sentAt = unixSeconds();
+    if (seconds > 0) message.expiresAt = message.sentAt + seconds;
     if (durable) {
         storage->insert(message);
     } else {
@@ -216,12 +252,8 @@ void Chat::sendPrivate(Client& client, std::string_view command, std::string_vie
         client.queue("ERR RECIPIENT_OFFLINE");
         return;
     }
-    if (!durable) {
-        if (recent.size() == maxRecentMessages) {
-            recent.pop_front();
-        }
-        recent.push_back(message);
-    }
+    if (!durable) remember(message);
+    scheduleExpiry(message);
     const auto id = std::to_string(message.id);
     if (client.chatActions && !message.forwardedFrom.empty()) {
         client.queue("FORWARDED " + id + " " + message.body);
@@ -229,9 +261,11 @@ void Chat::sendPrivate(Client& client, std::string_view command, std::string_vie
     client.queue("STATE " + id + " SENT");
     queueTimestamp(client, message);
     queueDetails(client, message);
+    queuePoll(client, message);
     if (peer != nullptr && peer != &client && peer->active()) {
         queueTimestamp(*peer, message);
         queueDetails(*peer, message);
+        queuePoll(*peer, message);
     }
 }
 
@@ -350,7 +384,7 @@ void Chat::changeMessage(Client& client, std::string_view command, std::string_v
             event = "STATE " + std::to_string(id) + " " + statusName(status);
         }
     } else if (command == "EDIT") {
-        if (message.deleted || message.attachment || !hasContent(body) || !cleanText(body)) {
+        if (message.deleted || message.attachment || !message.pollOptions.empty() || !hasContent(body) || !cleanText(body)) {
             client.queue("ERR INVALID_MESSAGE");
             return;
         }
@@ -368,6 +402,9 @@ void Chat::changeMessage(Client& client, std::string_view command, std::string_v
             message.senderReaction.clear();
             message.recipientReaction.clear();
             message.forwardedFrom.clear();
+            message.expiresAt = 0;
+            message.pollOptions.clear();
+            message.liveVotes.clear();
             event = "DELETED " + std::to_string(id);
         }
     }
@@ -444,9 +481,10 @@ void Chat::search(Client& client, std::string_view prefix) {
     client.queue("OK FIND");
 }
 
-void Chat::group(Client& client, std::string_view command, std::string_view args) {
+void Chat::group(Client& client, std::string_view command, std::string_view args, std::string_view pollOptions) {
     const auto [room, content] = split(args);
-    const bool modern = command == "POST2";
+    const bool overrideTimer = command == "POST_TTL";
+    const bool modern = command == "POST2" || command == "POST_POLL" || overrideTimer;
     if (!protocol::isValidName(room) || (command != "POST" && !modern && room != args)) {
         client.queue("ERR INVALID_ROOM");
         return;
@@ -466,6 +504,9 @@ void Chat::group(Client& client, std::string_view command, std::string_view args
         client.rooms.erase(membership);
         stopFileTransfers(client, room);
         announceRoomPresence(client, room, false);
+        if (std::none_of(clients.begin(), clients.end(), [room](const Client& peer) {
+            return peer.active() && peer.rooms.find(room) != peer.rooms.end();
+        })) liveTimers.erase(conversationKey({}, room, true));
         for (auto& message : recent) {
             if (roomMessage(message) && std::string_view(message.recipient).substr(1) == room) {
                 message.roomAudience.erase(client.name);
@@ -480,8 +521,17 @@ void Chat::group(Client& client, std::string_view command, std::string_view args
     } else {
         auto body = content;
         std::int64_t replyTo = 0;
+        int seconds = timerSeconds(client, room, true);
+        if (overrideTimer) {
+            const auto [duration, rest] = split(body);
+            body = rest;
+            if (!options::parseInteger(duration, seconds, 0, 86400)) {
+                client.queue("ERR INVALID_TIMER");
+                return;
+            }
+        }
         if (modern) {
-            const auto [parentId, text] = split(content);
+            const auto [parentId, text] = split(body);
             body = text;
             if (!client.chatActions3 || (parentId != "0" && !parseId(parentId, replyTo))) {
                 client.queue("ERR INVALID_MESSAGE_ID");
@@ -500,8 +550,14 @@ void Chat::group(Client& client, std::string_view command, std::string_view args
             client.queue("ERR INVALID_MESSAGE");
             return;
         }
+        if (seconds > 0 && recent.size() >= maxRecentTimedMessages) {
+            client.queue("ERR TIMER_LIMIT");
+            return;
+        }
         Message message{0, client.name, "#" + std::string(room), std::string(body), replyTo};
+        message.pollOptions = pollOptions;
         message.sentAt = unixSeconds();
+        if (seconds > 0) message.expiresAt = message.sentAt + seconds;
         const auto legacy = "ROOM " + std::string(room) + " " + client.name + " " + std::string(body);
         std::string event;
         for (auto& peer : clients) {
@@ -513,15 +569,19 @@ void Chat::group(Client& client, std::string_view command, std::string_view args
                             client.name + " " + std::to_string(replyTo) + " " +
                             std::to_string(message.sentAt) + " " + message.body;
                     }
-                    if (peer.queue(event)) message.roomAudience.insert(peer.name);
+                    if (peer.queue(event)) {
+                        message.roomAudience.insert(peer.name);
+                        queueExpiry(peer, message);
+                        queuePoll(peer, message);
+                    }
                 } else if (&peer != &client) {
                     peer.queue(legacy);
                 }
             }
         }
         if (!message.roomAudience.empty()) {
-            if (recent.size() == maxRecentMessages) recent.pop_front();
-            recent.push_back(std::move(message));
+            scheduleExpiry(message);
+            remember(std::move(message));
         }
     }
     client.queue("OK " + std::string(command) + " " + std::string(room));
@@ -568,8 +628,12 @@ void Chat::updateRoomMessage(Client& client, Message& message, std::string_view 
             message.body.clear();
             message.pinned = false;
             message.roomReactions.clear();
+            message.expiresAt = 0;
+            message.pollOptions.clear();
+            message.liveVotes.clear();
             event = "DELETED " + id;
-        } else if (command == "EDIT" && !message.attachment && hasContent(value) && cleanText(value)) {
+        } else if (command == "EDIT" && !message.attachment && message.pollOptions.empty() &&
+                   hasContent(value) && cleanText(value)) {
             message.body = value;
             event = "EDITED " + id + " " + message.body;
         } else {
@@ -596,6 +660,8 @@ void Chat::announceFileMessage(Client& sender, const FileUpload& upload) {
     Message message{0, sender.name, upload.room.empty() ? upload.target : "#" + upload.room, {}};
     message.attachment = true;
     message.sentAt = unixSeconds();
+    const auto seconds = timerSeconds(sender, upload.target, !upload.room.empty());
+    if (seconds > 0) message.expiresAt = message.sentAt + seconds;
     const auto notify = [&](Client& peer) {
         if (!peer.active() || !peer.chatActions3) return;
         if (message.id == 0) message.id = nextGuestId--;
@@ -603,17 +669,204 @@ void Chat::announceFileMessage(Client& sender, const FileUpload& upload) {
             " " + std::to_string(message.sentAt)) && !upload.room.empty()) {
             message.roomAudience.insert(peer.name);
         }
+        queueExpiry(peer, message);
     };
     notify(sender);
     for (const int fd : upload.recipients) {
         if (auto* peer = fileRecipient(fd); peer != nullptr && peer != &sender) notify(*peer);
     }
     if (message.id != 0) {
-        if (recent.size() == maxRecentMessages) recent.pop_front();
-        recent.push_back(std::move(message));
+        scheduleExpiry(message);
+        remember(std::move(message));
     }
 }
 
+void Chat::remember(Message message) {
+    if (recent.size() >= maxRecentMessages) {
+        const auto available = std::find_if(recent.begin(), recent.end(),
+            [](const Message& entry) { return entry.expiresAt == 0; });
+        if (available != recent.end()) recent.erase(available);
+        else if (message.expiresAt == 0) return;
+    }
+    recent.push_back(std::move(message));
+}
+
+void Chat::scheduleExpiry(const Message& message) {
+    if (message.expiresAt > 0 && (nextExpiry == 0 || message.expiresAt < nextExpiry)) {
+        nextExpiry = message.expiresAt;
+    }
+}
+
+void Chat::expireMessages() {
+    const auto now = unixSeconds();
+    if (nextExpiry == 0 || nextExpiry > now) return;
+    nextExpiry = 0;
+    const auto expire = [this, now](Message& entry) {
+        if (entry.expiresAt == 0 || entry.expiresAt > now) {
+            scheduleExpiry(entry);
+            return;
+        }
+        entry.expiresAt = 0;
+        entry.deleted = true;
+        entry.body.clear();
+        entry.pinned = false;
+        entry.senderReaction.clear();
+        entry.recipientReaction.clear();
+        entry.roomReactions.clear();
+        entry.pollOptions.clear();
+        entry.liveVotes.clear();
+        const auto event = "DELETED " + std::to_string(entry.id);
+        if (entry.id > 0) storage->update(entry);
+        for (auto& peer : clients) {
+            const bool receives = roomMessage(entry) ? canAccessRoomMessage(peer, entry) :
+                (peer.name == entry.sender || peer.name == entry.recipient) &&
+                (entry.id < 0 || peer.authenticated);
+            if (peer.active() && receives) peer.queue(event);
+        }
+    };
+    for (auto& entry : recent) expire(entry);
+    if (storage != nullptr) {
+        try {
+            for (auto& entry : storage->expiredMessages(now)) expire(entry);
+            if (const auto next = storage->nextExpiry(); next > 0 && (nextExpiry == 0 || next < nextExpiry)) {
+                nextExpiry = next;
+            }
+        } catch (const StorageError& error) {
+            std::clog << "Storage failure expiring messages: " << error.what() << '\n' << std::flush;
+            if (nextExpiry == 0 || nextExpiry > now + 1) nextExpiry = now + 1;
+        }
+    }
+}
+
+void Chat::createPoll(Client& client, std::string_view args) {
+    const auto [kind, rest] = split(args);
+    const auto [target, definition] = split(rest);
+    const auto separator = definition.find('|');
+    if ((kind != "ROOM" && kind != "USER") || !protocol::isValidName(target) ||
+        separator == std::string_view::npos || separator > 200 || definition.size() > 720 ||
+        !cleanText(definition) || !hasContent(definition.substr(0, separator))) {
+        client.queue("ERR INVALID_POLL");
+        return;
+    }
+    const auto question = definition.substr(0, separator);
+    const auto choices = definition.substr(separator + 1);
+    auto remaining = choices;
+    std::set<std::string_view> unique;
+    for (;;) {
+        const auto bar = remaining.find('|');
+        const auto choice = remaining.substr(0, bar);
+        if (!hasContent(choice) || choice.size() > 100 || !unique.insert(choice).second || unique.size() > 6) {
+            client.queue("ERR INVALID_POLL");
+            return;
+        }
+        if (bar == std::string_view::npos) break;
+        remaining.remove_prefix(bar + 1);
+    }
+    if (unique.size() < 2) {
+        client.queue("ERR INVALID_POLL");
+        return;
+    }
+    if (kind == "ROOM") group(client, "POST_POLL", std::string(target) + " 0 " + std::string(question), choices);
+    else sendPrivate(client, "SEND2", std::string(target) + " " + std::string(question), {}, choices);
+}
+
+void Chat::voteInPoll(Client& client, std::string_view args) {
+    const auto [identifier, option] = split(args);
+    std::int64_t id = 0;
+    int choice = -1;
+    if (!parseId(identifier, id) || !options::parseInteger(option, choice, 0, 5)) {
+        client.queue("ERR INVALID_POLL");
+        return;
+    }
+    auto message = findMessage(client, id);
+    const auto permitted = [&message](const Client& peer) {
+        return roomMessage(message) ? canAccessRoomMessage(peer, message) :
+            (message.sender == peer.name || message.recipient == peer.name);
+    };
+    if (message.id == 0 || message.deleted || message.pollOptions.empty() || !permitted(client)) {
+        client.queue("ERR MESSAGE_NOT_FOUND");
+        return;
+    }
+    if (choice > std::count(message.pollOptions.begin(), message.pollOptions.end(), '|')) {
+        client.queue("ERR INVALID_POLL");
+        return;
+    }
+    if (message.id > 0) storage->setPollVote(id, client.name, choice);
+    else {
+        message.liveVotes[client.name] = choice;
+        storeMessage(message);
+    }
+    for (auto& peer : clients) {
+        if (peer.active() && permitted(peer)) queuePoll(peer, message);
+    }
+    client.queue("OK VOTE " + std::to_string(id));
+}
+
+void Chat::queuePoll(Client& client, const Message& message) const {
+    if (!client.chatActions3 || message.deleted || message.pollOptions.empty()) return;
+    const auto votes = message.id > 0 ? storage->pollVotes(message.id) : message.liveVotes;
+    std::array<unsigned, 6> totals{};
+    for (const auto& vote : votes) ++totals.at(static_cast<std::size_t>(vote.second));
+    const auto own = votes.find(client.name);
+    auto event = "POLL_STATE " + std::to_string(message.id) + " " +
+        std::to_string(own == votes.end() ? -1 : own->second);
+    const auto options = 1 + std::count(message.pollOptions.begin(), message.pollOptions.end(), '|');
+    for (std::size_t i = 0; i < static_cast<std::size_t>(options); ++i) {
+        event += " " + std::to_string(totals.at(i));
+    }
+    client.queue(event + " |" + message.pollOptions);
+}
+
+int Chat::timerSeconds(const Client& client, std::string_view target, bool room) const {
+    const auto key = conversationKey(client.name, target, room);
+    if (!room && client.authenticated && !storage->profile(target).username.empty()) return storage->timer(key);
+    const auto found = liveTimers.find(key);
+    return found == liveTimers.end() ? 0 : found->second;
+}
+
+void Chat::configureTimer(Client& client, std::string_view args) {
+    const auto [kind, rest] = split(args);
+    const auto [target, seconds] = split(rest);
+    const bool room = kind == "ROOM";
+    int duration = 0;
+    if ((!room && kind != "USER") || !protocol::isValidName(target) ||
+        (!seconds.empty() && !options::parseInteger(seconds, duration, 0, 86400))) {
+        client.queue("ERR INVALID_TIMER");
+        return;
+    }
+    if (room && client.rooms.find(target) == client.rooms.end()) {
+        client.queue("ERR NOT_IN_ROOM");
+        return;
+    }
+    const auto reply = [&](Client& peer, std::string_view name, int value) {
+        peer.queue("TIMER " + std::string(kind) + " " + std::string(name) + " " + std::to_string(value));
+    };
+    if (seconds.empty()) {
+        reply(client, target, timerSeconds(client, target, room));
+    } else {
+        const bool durable = !room && client.authenticated && !storage->profile(target).username.empty();
+        if (!room && !durable && findClient(target) == nullptr) {
+            client.queue("ERR RECIPIENT_OFFLINE");
+            return;
+        }
+        const auto key = conversationKey(client.name, target, room);
+        if (durable) storage->setTimer(key, duration);
+        else if (duration == 0) liveTimers.erase(key);
+        else if (liveTimers.size() < 4096 || liveTimers.find(key) != liveTimers.end()) liveTimers[key] = duration;
+        else {
+            client.queue("ERR TIMER_LIMIT");
+            return;
+        }
+        reply(client, target, duration);
+        for (auto& peer : clients) {
+            if (&peer != &client && peer.active() && peer.chatActions3 &&
+                (room ? peer.rooms.find(target) != peer.rooms.end() : peer.name == target)) {
+                reply(peer, room ? target : std::string_view(client.name), duration);
+            }
+        }
+    }
+    client.queue("OK CHAT_TTL");
+}
 void Chat::profile(Client& client, std::string_view command, std::string_view args) {
     if (storage == nullptr) {
         client.queue("ERR AUTH_UNAVAILABLE");
@@ -668,6 +921,7 @@ void Chat::history(Client& client, std::string_view peer) {
                      (message.deleted ? " DELETED" : " BODY " + message.body));
         queueTimestamp(client, message);
         queueDetails(client, message);
+        queuePoll(client, message);
     }
     client.queue("OK HISTORY");
 }
@@ -705,7 +959,7 @@ void Chat::handle(Client& client, std::string_view line) {
             updateMessageDetails(client, command, args);
         } else if (command == "FILE") {
             handleFile(client, args);
-        } else if (command == "SEND" || command == "SEND2" || command == "REPLY") {
+        } else if (command == "SEND" || command == "SEND2" || command == "REPLY" || command == "SEND_TTL") {
             sendPrivate(client, command, args);
         } else if (command == "ACK" || command == "READ" || command == "EDIT" || command == "DELETE" || command == "READERS") {
             if (command == "READERS" && !client.chatActions3) {
@@ -728,8 +982,14 @@ void Chat::handle(Client& client, std::string_view line) {
         } else if (command == "FIND") {
             search(client, args);
         } else if (command == "JOIN" || command == "LEAVE" || command == "POST" ||
-            (client.chatActions3 && (command == "POST2" || command == "MEMBERS"))) {
+            (client.chatActions3 && (command == "POST2" || command == "POST_TTL" || command == "MEMBERS"))) {
             group(client, command, args);
+        } else if (client.chatActions3 && command == "CHAT_TTL") {
+            configureTimer(client, args);
+        } else if (client.chatActions3 && command == "POLL_CREATE") {
+            createPoll(client, args);
+        } else if (client.chatActions3 && command == "VOTE") {
+            voteInPoll(client, args);
         } else if (command == "PROFILE" || command == "SETPROFILE") {
             profile(client, command, args);
         } else if (command == "HISTORY") {
@@ -750,6 +1010,12 @@ void Chat::leave(Client& client) {
     stopFileTransfers(client);
     for (const auto& room : client.rooms) {
         announceRoomPresence(client, room, false);
+        if (std::none_of(clients.begin(), clients.end(), [&client, &room](const Client& peer) {
+            return &peer != &client && peer.active() && peer.rooms.find(room) != peer.rooms.end();
+        })) liveTimers.erase(conversationKey({}, room, true));
+    }
+    for (const auto& peer : clients) {
+        if (!peer.name.empty()) liveTimers.erase(conversationKey(client.name, peer.name, false));
     }
     for (auto& entry : recent) {
         if (roomMessage(entry)) entry.roomAudience.erase(client.name);
