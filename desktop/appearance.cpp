@@ -70,10 +70,10 @@ void applyAppearance(const QString& theme, int scale) {
     const bool dark = theme == QStringLiteral("dark") ||
         (theme == QStringLiteral("system") && systemPalette.color(QPalette::Window).lightness() < 128);
     const Colors colors = dark
-        ? Colors{"#161d1b", "#1d2824", "#111916", "#3b4e45", "#edf5f0", "#b6c8be",
-                 "#8ae3b8", "#0c2e20", "#2c3d34", "#28513f"}
-        : Colors{"#f4f7f4", "#e9f1eb", "#ffffff", "#bdcec3", "#1a2e24", "#495e53",
-                 "#17654f", "#ffffff", "#e0eae3", "#d0e9da"};
+        ? Colors{"#151c1c", "#1c2525", "#202a2a", "#546462", "#eef4f1", "#b3c2be",
+                 "#a2e3c9", "#122d25", "#2c3b39", "#254741"}
+        : Colors{"#fbfaf7", "#f0eee8", "#ffffff", "#899a96", "#192b29", "#526662",
+                 "#236760", "#ffffff", "#e7eeea", "#dcece7"};
     qApp->setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
 
     auto palette = systemPalette;
@@ -87,6 +87,7 @@ void applyAppearance(const QString& theme, int scale) {
     palette.setColor(QPalette::Highlight, QColor(colors.selection));
     palette.setColor(QPalette::HighlightedText, QColor(colors.text));
     palette.setColor(QPalette::PlaceholderText, QColor(colors.muted));
+    palette.setColor(QPalette::Link, QColor(colors.accent));
     const QColor disabledText = dark ? QColor("#9baaa1") : QColor("#63726a");
     palette.setColor(QPalette::Disabled, QPalette::Text, disabledText);
     palette.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
@@ -95,7 +96,7 @@ void applyAppearance(const QString& theme, int scale) {
 
     auto font = systemFont;
     if (font.pointSizeF() > 0) {
-        font.setPointSizeF(font.pointSizeF() * scale / 100.0);
+        font.setPointSizeF(qMax(10.0, font.pointSizeF()) * scale / 100.0);
     } else {
         font.setPixelSize(qMax(1, font.pixelSize() * scale / 100));
     }
@@ -103,6 +104,15 @@ void applyAppearance(const QString& theme, int scale) {
 
     qApp->setStyleSheet(QStringLiteral(R"(
         QWidget#sidebarPanel { background: %1; }
+        QWidget#workspaceToolbar { background: %1; border-bottom: 1px solid %4; }
+        QWidget#signInCard { background: %3; border: 1px solid %4; border-radius: 12px; }
+        QLabel#emptyChatTitle { color: %6; font-size: %11pt; font-weight: 650; padding: 6px; }
+        QListWidget#chatList { background: transparent; border: 0; padding: 2px 0; }
+        QTextBrowser#transcript { background: transparent; border: 0; padding: 4px; }
+        QPushButton#replyPreview, QPushButton#pinnedPreview {
+            text-align: left; background: %5; border-color: %5; border-left: 3px solid %8;
+        }
+        QPushButton#replyPreview:focus, QPushButton#pinnedPreview:focus { border-color: %8; }
         QLabel#brand { font-size: %10pt; font-weight: 700; }
         QLabel[heading="true"] { font-size: %11pt; font-weight: 700; }
         QLabel#feedback { color: %2; }
@@ -128,7 +138,13 @@ void applyAppearance(const QString& theme, int scale) {
             border: 2px solid %8;
         }
         QPushButton[primary="true"]:focus { border-color: %6; }
-        QSplitter::handle { background: %4; width: 3px; }
+        QSplitter::handle { background: %4; width: 2px; }
+        QTabBar::tab { background: transparent; color: %2; padding: 6px 12px; }
+        QTabBar::tab:selected { color: %6; border-bottom: 2px solid %8; }
+        QTabBar::tab:focus { background: %5; }
+        QComboBox:focus, QCheckBox:focus, QListWidget#chatList:focus, QTextBrowser#transcript:focus {
+            border: 1px solid %8;
+        }
     )").arg(colors.panel, colors.muted, colors.surface, colors.border, colors.selection,
             colors.text, colors.hover, colors.accent, colors.actionText)
         .arg(25 * scale / 100).arg(13 * scale / 100));

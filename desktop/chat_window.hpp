@@ -14,6 +14,7 @@
 class MediaPreview;
 class VoiceRecorder;
 class QAction;
+class QActionGroup;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -116,6 +117,7 @@ private:
     QWidget* buildSearchBar();
     QWidget* buildPinnedBar();
     void buildMenus();
+    void showSettings();
     void setupTray();
     void syncTray();
     void notifyIncoming(const QString& key, const QString& summary, qint64 reactionId = 0);
@@ -236,10 +238,18 @@ private:
     QLabel* accountLabel_;
     QSplitter* splitter_;
     QWidget* sidebarPanel_;
+    QWidget* conversationPanel_;
+    QWidget* chatHeader_;
+    QWidget* emptyChat_;
+    QPushButton* emptyNewChat_;
+    QLineEdit* chatListSearch_;
     QListWidget* sidebar_;
     QComboBox* chatFilter_;
     QPushButton* toggleChats_;
     QAction* disconnectAction_;
+    QActionGroup* themeActions_;
+    QActionGroup* scaleActions_;
+    QActionGroup* languageActions_;
     QAction* findAction_;
     QAction* minimizeAction_ = nullptr;
     QAction* notificationsAction_;
@@ -260,8 +270,9 @@ private:
     QTreeWidget* importantMessages_;
     QComboBox* importantSort_;
     QPushButton* findButton_;
-    QPushButton* roomMembers_;
-    QPushButton* timerOptions_;
+    QPushButton* chatOptions_;
+    QAction* roomMembers_;
+    QAction* timerOptions_;
     QWidget* pinnedBar_;
     QPushButton* pinnedPreview_;
     QPushButton* pinnedMessages_;
@@ -284,5 +295,5 @@ private:
     QPushButton* voice_;
     QPushButton* newChat_;
     QPushButton* joinRoom_;
-    QPushButton* leaveRoom_;
+    QAction* leaveRoom_;
 };

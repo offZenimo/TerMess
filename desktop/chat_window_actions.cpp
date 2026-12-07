@@ -3,13 +3,16 @@
 #include "appearance.hpp"
 #include "protocol.hpp"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -20,10 +23,12 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QTextBlock>
 #include <QTextBrowser>
 #include <QTreeWidget>
@@ -46,20 +51,20 @@ QString messagePreview(const QString& text, qsizetype match = 0) {
 
 QWidget* ChatWindow::buildSearchBar() {
     auto* bar = new QWidget;
-    auto* layout = new QHBoxLayout(bar);
+    auto* layout = new QGridLayout(bar);
     layout->setContentsMargins(0, 0, 0, 0);
     searchInput_ = new QLineEdit;
     searchInput_->setObjectName(QStringLiteral("searchInChat"));
     searchInput_->setPlaceholderText(tr("Search"));
     searchInput_->setToolTip(tr("Search messages in this chat"));
     searchInput_->setAccessibleName(tr("Find in chat"));
-    layout->addWidget(searchInput_, 1);
+    layout->addWidget(searchInput_, 0, 0, 1, 3);
 
     searchByMessage_ = new QCheckBox(tr("By message"));
     searchByMessage_->setChecked(true);
     searchByMessage_->setObjectName(QStringLiteral("searchByMessage"));
     searchByMessage_->setToolTip(tr("Show each matching message once"));
-    layout->addWidget(searchByMessage_);
+    layout->addWidget(searchByMessage_, 1, 0);
 
     auto* previous = new QPushButton(QStringLiteral("↑"));
     previous->setAccessibleName(tr("Previous match"));
@@ -72,12 +77,13 @@ QWidget* ChatWindow::buildSearchBar() {
     close->setObjectName(QStringLiteral("closeChatSearch"));
     close->setAccessibleName(tr("Close search"));
     close->setToolTip(tr("Close search"));
-    layout->addWidget(previous);
-    layout->addWidget(next);
-    layout->addWidget(close);
+    layout->addWidget(previous, 1, 1);
+    layout->addWidget(next, 1, 2);
+    layout->addWidget(close, 0, 3);
     searchStatus_ = new QLabel;
     searchStatus_->setObjectName(QStringLiteral("searchStatus"));
-    layout->addWidget(searchStatus_);
+    layout->addWidget(searchStatus_, 1, 3);
+    layout->setColumnStretch(0, 1);
 
     searchResults_ = new QListWidget;
     searchResults_->setObjectName(QStringLiteral("chatSearchResults"));
@@ -100,6 +106,80 @@ QWidget* ChatWindow::buildSearchBar() {
     return bar;
 }
 
+void ChatWindow::showSettings() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Settings"));
+    dialog.setObjectName(QStringLiteral("settingsDialog"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* scroll = new QScrollArea;
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    layout->addWidget(scroll);
+    auto* content = new QWidget;
+    auto* form = new QFormLayout(content);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setSpacing(10);
+    scroll->setWidget(content);
+    const auto addChoice = [form](const QString& name, const QString& id, QActionGroup* group) {
+        auto* choices = new QComboBox;
+        choices->setObjectName(id);
+        const auto actions = group->actions();
+        for (auto* action : actions) {
+            choices->addItem(action->text());
+            if (action->isChecked()) choices->setCurrentIndex(choices->count() - 1);
+        }
+        QObject::connect(choices, &QComboBox::activated, choices, [actions](int selection) {
+            actions.at(selection)->trigger();
+        });
+        form->addRow(name, choices);
+    };
+    addChoice(tr("Theme"), QStringLiteral("settingsTheme"), themeActions_);
+    addChoice(tr("Text size"), QStringLiteral("settingsTextSize"), scaleActions_);
+    addChoice(tr("Language on next launch"), QStringLiteral("settingsLanguage"), languageActions_);
+    const auto addCheck = [form](QAction* action) {
+        auto* check = new QCheckBox;
+        check->setAccessibleName(action->text());
+        check->setChecked(action->isChecked());
+        QObject::connect(check, &QCheckBox::toggled, action, &QAction::setChecked);
+        auto* label = new QLabel(action->text());
+        label->setWordWrap(true);
+        label->setBuddy(check);
+        form->addRow(label, check);
+        return check;
+    };
+    auto* notifications = addCheck(notificationsAction_);
+    auto* privacy = addCheck(privateNotificationsAction_);
+    privacy->setEnabled(notifications->isChecked());
+    connect(notifications, &QCheckBox::toggled, privacy, &QWidget::setEnabled);
+
+    auto* folder = new QPushButton(tr("Choose folder…"));
+    folder->setObjectName(QStringLiteral("settingsDownloadFolder"));
+    auto* path = new QLabel;
+    path->setTextFormat(Qt::PlainText);
+    path->setWordWrap(true);
+    path->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    const auto defaultFolder = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    path->setText(QSettings().value(QStringLiteral("downloadFolder"), defaultFolder).toString());
+    form->addRow(tr("Save attachments in"), folder);
+    form->addRow(path);
+    auto* fileHelp = new QLabel(tr("Incoming files are held temporarily. You choose which files to save."));
+    fileHelp->setWordWrap(true);
+    form->addRow(fileHelp);
+    connect(folder, &QPushButton::clicked, &dialog, [&dialog, path] {
+        const auto selected = QFileDialog::getExistingDirectory(&dialog, tr("Save attachments in"), path->text());
+        if (!selected.isEmpty()) {
+            QSettings().setValue(QStringLiteral("downloadFolder"), selected);
+            path->setText(selected);
+        }
+    });
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialog.resize(qMin(width(), 540), qMin(height(), 470));
+    dialog.exec();
+}
+
 void ChatWindow::rebuildChatFilters() {
     const auto selected = chatFilter_->currentData().toString();
     const QSignalBlocker blocker(chatFilter_);
@@ -117,6 +197,7 @@ void ChatWindow::rebuildChatFilters() {
 
 void ChatWindow::filterChats() {
     const auto filter = chatFilter_->currentData().toString();
+    const auto query = chatListSearch_->text().trimmed();
     for (auto chat = chats_.begin(); chat != chats_.end(); ++chat) {
         const auto mark = chatMarks_.value(chat.key());
         const bool shown = filter.isEmpty() || filter == QStringLiteral("all") ||
@@ -124,7 +205,9 @@ void ChatWindow::filterChats() {
             (filter == QStringLiteral("favorites") && mark.favorite) ||
             (filter == QStringLiteral("pinned") && mark.pinned) ||
             (filter.startsWith(QLatin1String("folder/")) && mark.folder == filter.mid(7));
-        chat->entry->setHidden(!shown);
+        const bool matches = query.isEmpty() || chat->name.contains(query, Qt::CaseInsensitive) ||
+            (!chat->room && chat->name == self_ && tr("Notes").contains(query, Qt::CaseInsensitive));
+        chat->entry->setHidden(!shown || !matches);
     }
     if (sidebar_->currentItem() && sidebar_->currentItem()->isHidden()) sidebar_->setCurrentItem(nullptr);
 }
@@ -255,14 +338,16 @@ void ChatWindow::rebuildSearch(bool selectFirst) {
             if (message.deleted) {
                 continue;
             }
-            qsizetype offset = message.body.indexOf(query, 0, Qt::CaseInsensitive);
+            const auto body = message.attachmentId != 0 ? message.body :
+                transcript_->document()->findBlock(bodyOffsets_.at(index)).text();
+            qsizetype offset = body.indexOf(query, 0, Qt::CaseInsensitive);
             while (offset >= 0) {
                 searchMatches_.append({bodyOffsets_[index] + static_cast<int>(offset), static_cast<int>(query.size())});
                 if (byMessage) {
-                    searchResults_->addItem(message.sender + QStringLiteral(" · ") + messagePreview(message.body, offset));
+                    searchResults_->addItem(message.sender + QStringLiteral(" · ") + messagePreview(body, offset));
                     break;
                 }
-                offset = message.body.indexOf(query, offset + query.size(), Qt::CaseInsensitive);
+                offset = body.indexOf(query, offset + query.size(), Qt::CaseInsensitive);
             }
         }
         searchResults_->setVisible(byMessage && !searchMatches_.isEmpty());
@@ -828,6 +913,17 @@ void ChatWindow::forwardMessage(qint64 id, quint64 attachmentId) {
 }
 
 void ChatWindow::openMessageLink(const QUrl& link) {
+    if ((link.scheme() == QStringLiteral("https") || link.scheme() == QStringLiteral("http")) &&
+        link.isValid() && !link.host().isEmpty() && link.userInfo().isEmpty()) {
+        QDesktopServices::openUrl(link);
+        return;
+    }
+    if (link.scheme() == QStringLiteral("termess-react")) {
+        const auto id = link.path().toLongLong();
+        if (id != 0 && connection_.supportsExtendedChatActions() && pending_.command == Command::none &&
+            findMessage(id)) chooseReaction(id);
+        return;
+    }
     if (link.scheme() == QStringLiteral("termess-poll")) {
         const auto id = link.path().toLongLong();
         if (id != 0) showPoll(id);

@@ -591,45 +591,6 @@
         <source>New message in %1</source>
         <translation>Новое сообщение в чате %1</translation>
     </message>
-</context>
-    <context>
-        <name>ServerConnection</name>
-        <message>
-            <source>Connection closed.</source>
-            <translation>Соединение закрыто.</translation>
-        </message>
-        <message>
-            <source>Could not send the command.</source>
-            <translation>Не удалось отправить команду.</translation>
-        </message>
-        <message>
-            <source>Could not send the sign-in request.</source>
-            <translation>Не удалось отправить запрос на вход.</translation>
-        </message>
-        <message>
-            <source>Disconnected.</source>
-            <translation>Вы отключились.</translation>
-        </message>
-        <message>
-            <source>Invalid nickname or device key. Account sign-in requires 127.0.0.1.</source>
-            <translation>Недопустимый ник или ключ. Для входа в аккаунт используйте 127.0.0.1.</translation>
-        </message>
-        <message>
-            <source>Sign-in rejected (%1).</source>
-            <translation>Сервер отклонил вход (%1).</translation>
-        </message>
-        <message>
-            <source>The server did not respond.</source>
-            <translation>Сервер не ответил.</translation>
-        </message>
-        <message>
-            <source>The server response exceeded the protocol limit.</source>
-            <translation>Ответ сервера превышает допустимую длину.</translation>
-        </message>
-        <message>
-            <source>Unexpected sign-in response.</source>
-            <translation>Неожиданный ответ сервера при входе.</translation>
-        </message>
         <message>
             <source>Use the same device key to sign in to your account again. Leave it empty to enter as a guest.</source>
             <translation>Для повторного входа используйте тот же ключ устройства. Оставьте поле пустым, чтобы войти как гость.</translation>
@@ -990,6 +951,105 @@ In View, you can hide the text of messages in system notifications.</source>
 
 Содержание системных уведомлений можно скрыть в меню «Вид».</translation>
         </message>
+        <message>
+            <source>Settings</source>
+            <translation>Настройки</translation>
+        </message>
+        <message>
+            <source>Select a chat</source>
+            <translation>Выберите чат</translation>
+        </message>
+        <message>
+            <source>Search chats</source>
+            <translation>Поиск чатов</translation>
+        </message>
+        <message>
+            <source>Chat options</source>
+            <translation>Действия чата</translation>
+        </message>
+        <message>
+            <source>Conversation</source>
+            <translation>Переписка</translation>
+        </message>
+        <message>
+            <source>Choose folder…</source>
+            <translation>Выбрать папку…</translation>
+        </message>
+        <message>
+            <source>Save attachments in</source>
+            <translation>Папка для вложений</translation>
+        </message>
+        <message>
+            <source>Incoming files are held temporarily. You choose which files to save.</source>
+            <translation>Входящие файлы хранятся временно. Вы сами выбираете, какие вложения сохранить.</translation>
+        </message>
+        <message>
+            <source>Format message</source>
+            <translation>Формат текста</translation>
+        </message>
+        <message>
+            <source>Bold</source>
+            <translation>Жирный</translation>
+        </message>
+        <message>
+            <source>Italic</source>
+            <translation>Курсив</translation>
+        </message>
+        <message>
+            <source>Strikethrough</source>
+            <translation>Зачёркнутый</translation>
+        </message>
+        <message>
+            <source>Inline code</source>
+            <translation>Строчный код</translation>
+        </message>
+        <message>
+            <source>File…</source>
+            <translation>Файл…</translation>
+        </message>
+        <message>
+            <source>Voice</source>
+            <translation>Голос</translation>
+        </message>
+</context>
+    <context>
+        <name>ServerConnection</name>
+        <message>
+            <source>Connection closed.</source>
+            <translation>Соединение закрыто.</translation>
+        </message>
+        <message>
+            <source>Could not send the command.</source>
+            <translation>Не удалось отправить команду.</translation>
+        </message>
+        <message>
+            <source>Could not send the sign-in request.</source>
+            <translation>Не удалось отправить запрос на вход.</translation>
+        </message>
+        <message>
+            <source>Disconnected.</source>
+            <translation>Вы отключились.</translation>
+        </message>
+        <message>
+            <source>Invalid nickname or device key. Account sign-in requires 127.0.0.1.</source>
+            <translation>Недопустимый ник или ключ. Для входа в аккаунт используйте 127.0.0.1.</translation>
+        </message>
+        <message>
+            <source>Sign-in rejected (%1).</source>
+            <translation>Сервер отклонил вход (%1).</translation>
+        </message>
+        <message>
+            <source>The server did not respond.</source>
+            <translation>Сервер не ответил.</translation>
+        </message>
+        <message>
+            <source>The server response exceeded the protocol limit.</source>
+            <translation>Ответ сервера превышает допустимую длину.</translation>
+        </message>
+        <message>
+            <source>Unexpected sign-in response.</source>
+            <translation>Неожиданный ответ сервера при входе.</translation>
+        </message>
     </context>
 <context>
     <name>AttachmentTransfer</name>
@@ -1254,6 +1314,10 @@ In View, you can hide the text of messages in system notifications.</source>
         <message>
             <source>This media file could not be played.</source>
             <translation>Не удалось воспроизвести этот медиафайл.</translation>
+        </message>
+        <message>
+            <source>Text attachment</source>
+            <translation>Текстовое вложение</translation>
         </message>
     </context>
     <context>
