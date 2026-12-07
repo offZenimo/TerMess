@@ -123,9 +123,9 @@ void writeClient(Client& client) {
     }
 }
 
-int serve(int listener, std::size_t clientLimit, Storage* storage, SSL_CTX* ctx) {
+int serve(int listener, std::size_t clientLimit, Storage* storage, SSL_CTX* ctx, std::string_view roomToken) {
     std::vector<Client> clients;
-    Chat chat(clients, storage);
+    Chat chat(clients, storage, roomToken);
     std::vector<pollfd> watched;
     clients.reserve(clientLimit);
     watched.reserve(clientLimit + 1);
@@ -277,6 +277,14 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    const char* configuredToken = std::getenv("TERMESS_ROOM_TOKEN");
+    const std::string_view roomToken = configuredToken ? configuredToken : "";
+    if (configuredToken && (!tlsContext || storage || roomToken.size() != 48 ||
+        roomToken.find_first_not_of("0123456789abcdef") != std::string_view::npos)) {
+        std::cerr << "A local room requires TLS, a 48-digit hex token and guest mode.\n";
+        return 1;
+    }
+
     std::signal(SIGPIPE, SIG_IGN);
     const int listener = startListener(address, clientLimit);
     if (listener == -1) {
@@ -285,7 +293,7 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "Listening on " << host << ':' << port << '\n' << std::flush;
     std::clog << "Connection limit: " << clientLimit << '\n' << std::flush;
-    const int status = serve(listener, static_cast<std::size_t>(clientLimit), storage ? &*storage : nullptr, tlsContext.get());
+    const int status = serve(listener, static_cast<std::size_t>(clientLimit), storage ? &*storage : nullptr, tlsContext.get(), roomToken);
     close(listener);
     return status;
 }

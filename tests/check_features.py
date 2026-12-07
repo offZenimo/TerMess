@@ -148,6 +148,38 @@ class FeatureTest(unittest.TestCase):
                 if not restart:
                     time.sleep(max(0, deadline - time.time()) + 0.1)
 
+    def test_public_poll_voters_are_visible_only_to_participants_after_restart(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as temp:
+            path = pathlib.Path(temp).resolve() / "poll.sqlite"
+            for restart in (False, True):
+                with serve(port, HOST, 16, path), ExitStack() as stack:
+                    alice, bob, eve = (Peer(stack, port) for _ in range(3))
+                    for peer, name in [(alice, "alice"), (bob, "bob"), (eve, "eve")]:
+                        self.assertEqual(peer.exchange(f"AUTH {name} " + name[0] * 64), "OK NAME")
+                        self.assertEqual(peer.exchange("CAPS CHAT_ACTIONS3"), "OK CAPS CHAT_ACTIONS3")
+                    if not restart:
+                        for suffix, message_id in [("_PUBLIC", 1), ("", 2)]:
+                            self.assertEqual(alice.exchange(f"POLL_CREATE USER{suffix} bob Day?|Mon|Tue"),
+                                             f"STATE {message_id} SENT")
+                            self.assertRegex(alice.line(), rf"^SENT_AT {message_id} \d+$")
+                            self.assertEqual(alice.line(), f"POLL_STATE {message_id} -1 0 0 |Mon|Tue")
+                            self.assertEqual(bob.line(), f"MSG2 {message_id} alice 0 Day?")
+                            self.assertRegex(bob.line(), rf"^SENT_AT {message_id} \d+$")
+                            self.assertEqual(bob.line(), f"POLL_STATE {message_id} -1 0 0 |Mon|Tue")
+                            if suffix:
+                                self.assertEqual(alice.line(), "POLL_PUBLIC 1")
+                                self.assertEqual(bob.line(), "POLL_PUBLIC 1")
+                        self.assertEqual(bob.exchange("VOTE 1 1"), "POLL_STATE 1 1 0 1 |Mon|Tue")
+                        self.assertEqual(bob.line(), "POLL_PUBLIC 1")
+                        self.assertEqual(bob.line(), "OK VOTE 1")
+                        self.assertEqual(alice.line(), "POLL_STATE 1 -1 0 1 |Mon|Tue")
+                        self.assertEqual(alice.line(), "POLL_PUBLIC 1")
+                    self.assertEqual(alice.exchange("POLL_VOTERS 1 1"), "POLL_VOTER 1 bob")
+                    self.assertEqual(alice.line(), "OK POLL_VOTERS 1")
+                    self.assertEqual(eve.exchange("POLL_VOTERS 1 1"), "ERR INVALID_POLL")
+                    self.assertEqual(alice.exchange("POLL_VOTERS 2 1"), "ERR INVALID_POLL")
+
     def test_shared_room_timer_and_votes(self):
         port = free_port()
         with serve(port), ExitStack() as stack:

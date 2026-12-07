@@ -226,4 +226,31 @@ int scan() {
 }
 int advertise(const std::string&) { return scan(); }
 #endif
+int printLocalAddress() {
+    unsigned char bytes[6]{};
+#if defined(_WIN32)
+    BLUETOOTH_FIND_RADIO_PARAMS params{sizeof(params)};
+    HANDLE radio;
+    const auto handle = BluetoothFindFirstRadio(&params, &radio);
+    if (!handle) return 1;
+    BluetoothFindRadioClose(handle);
+    BLUETOOTH_RADIO_INFO info{};
+    info.dwSize = sizeof(info);
+    const auto result = BluetoothGetRadioInfo(radio, &info);
+    CloseHandle(radio);
+    if (result != ERROR_SUCCESS || info.address.ullLong == 0) return 1;
+    for (int i = 0; i < 6; ++i) bytes[i] = info.address.rgBytes[i];
+#elif defined(TERMESS_BLUEZ_DISCOVERY)
+    const int adapter = hci_get_route(nullptr);
+    hci_dev_info info{};
+    if (adapter < 0 || hci_devinfo(adapter, &info) < 0) return 1;
+    for (int i = 0; i < 6; ++i) bytes[i] = info.bdaddr.b[i];
+#else
+    return 1;
+#endif
+    std::printf("%02X:%02X:%02X:%02X:%02X:%02X\n", unsigned(bytes[5]), unsigned(bytes[4]),
+        unsigned(bytes[3]), unsigned(bytes[2]), unsigned(bytes[1]), unsigned(bytes[0]));
+    return 0;
+}
+
 }

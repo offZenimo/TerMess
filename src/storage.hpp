@@ -25,6 +25,7 @@ struct Message {
     std::int64_t sentAt = 0;
     std::int64_t expiresAt = 0;
     std::string pollOptions{};
+    bool publicPoll = false;
     bool attachment = false;
     std::set<std::string, std::less<>> roomAudience{};
     std::set<std::string, std::less<>> roomReaders{};
