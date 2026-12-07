@@ -11,8 +11,10 @@
 #include <QString>
 #include <QTextFormat>
 
+class MediaPreview;
 class QAction;
 class QCheckBox;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -35,6 +37,8 @@ public:
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void changeEvent(QEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
@@ -60,14 +64,22 @@ private:
         QListWidgetItem* entry = nullptr;
         QList<Message> messages;
         QString draft;
+        QStringList attachmentPaths;
         qint64 replyTo = 0;
         bool historyLoaded = false;
         unsigned unread = 0;
+        qsizetype firstUnreadRow = -1;
+        QSet<qint64> unreadReactions;
     };
 
     struct SearchMatch {
         int position;
         int length;
+    };
+    struct ImportantMark {
+        int priority = 0;
+        qint64 addedAt = 0;
+        QString folder;
     };
 
     static constexpr int messageIdProperty = QTextFormat::UserProperty + 1;
@@ -89,7 +101,8 @@ private:
     void buildMenus();
     void setupTray();
     void syncTray();
-    void notifyIncoming(const Conversation& chat);
+    void notifyIncoming(const QString& key, const QString& summary, qint64 reactionId = 0);
+    void refreshActivityButtons();
     void updateNetworkMode(ServerConnection::Mode mode);
     void setSidebarVisible(bool visible);
     void updateLayout();
@@ -110,12 +123,15 @@ private:
     void showMessageMenu(const QPoint& position);
     void hideMessage(qint64 id);
     void chooseUserToBlock();
+    void blockUser(const QString& nickname);
     void showBlockedUsers();
     QStringList priorityLabels() const;
-    void setMessagePriority(qint64 id, int priority);
+    void setMessagePriority(qint64 id, int priority, const QString& folder = {});
+    void saveImportantMarks();
     void renderImportantMessages();
     void showPinnedMessages();
     void updatePinnedPreview(const Conversation* chat);
+    QString replySummary(qint64 id) const;
     void jumpToMessage(qint64 id);
     void sendMessageAction(qint64 id, Command command, const QByteArray& reaction = {});
     void forwardMessage(qint64 id, quint64 attachmentId = 0);
@@ -123,6 +139,9 @@ private:
     void openMessageLink(const QUrl& link);
     void applyMessageDetails(const QByteArray& fields);
     void chooseAttachment();
+    void stageAttachments(const QString& chat, const QStringList& paths);
+    void sendNextAttachment();
+    void refreshAttachmentDraft();
     void saveAttachment(const QUrl& link);
     void previewAttachment(quint64 id);
     void showAttachment(const QString& chat, const QString& sender, const QString& name,
@@ -160,9 +179,14 @@ private:
     QString hiddenMessagesSetting_;
     QString importantMessagesSetting_;
     QSet<qint64> hiddenMessages_;
-    QHash<qint64, int> messagePriorities_;
+    QHash<qint64, ImportantMark> messagePriorities_;
+    QStringList importantFolders_;
     QStringList blockedUsers_;
     QHash<quint64, QString> savedAttachments_;
+    QString attachmentBatchChat_;
+    QString attachmentBatchCaption_;
+    QStringList attachmentBatch_;
+    bool stopAttachmentBatch_ = false;
     Request pending_;
     bool account_ = false;
     bool signedIn_ = false;
@@ -187,11 +211,18 @@ private:
     QAction* findAction_;
     QAction* minimizeAction_ = nullptr;
     QAction* notificationsAction_;
+    QAction* privateNotificationsAction_;
     QSystemTrayIcon* tray_ = nullptr;
+    QString notificationChat_;
+    qint64 notificationReaction_ = 0;
+    QPushButton* unreadMessagesButton_;
+    QPushButton* unreadReactionsButton_;
     QLabel* chatTitle_;
     QTabBar* conversationTabs_;
     QStackedWidget* conversationBody_;
+    MediaPreview* mediaPreview_;
     QTreeWidget* importantMessages_;
+    QComboBox* importantSort_;
     QPushButton* findButton_;
     QWidget* pinnedBar_;
     QPushButton* pinnedPreview_;
@@ -204,6 +235,9 @@ private:
     QLabel* feedback_;
     QTextBrowser* transcript_ = nullptr;
     QWidget* composerBar_;
+    QWidget* attachmentBar_;
+    QListWidget* attachmentDraft_;
+    QPushButton* removeAttachment_;
     QWidget* replyBar_;
     QPushButton* replyPreview_;
     QLineEdit* composer_;

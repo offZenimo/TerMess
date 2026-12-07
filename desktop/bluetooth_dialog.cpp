@@ -48,6 +48,9 @@ BluetoothDialog::BluetoothDialog(const QString& nickname, QWidget* parent) : QDi
     setWindowTitle(tr("Bluetooth chat"));
     setAttribute(Qt::WA_DeleteOnClose);
     auto* layout = new QVBoxLayout(this);
+    auto* setup = new QLabel(tr("Pair the devices in your system Bluetooth settings. One person accepts nearby requests, and the other finds and selects them."));
+    setup->setWordWrap(true);
+    layout->addWidget(setup);
     auto* form = new QFormLayout;
     nickname_ = new QLineEdit(nickname);
     nickname_->setMaxLength(protocol::maxNameLength);
@@ -62,7 +65,7 @@ BluetoothDialog::BluetoothDialog(const QString& nickname, QWidget* parent) : QDi
     auto* nearbyLayout = new QVBoxLayout(nearby);
     auto* scanButtons = new QHBoxLayout;
     search_ = new QPushButton(tr("Find nearby"));
-    advertise_ = new QPushButton(tr("Become visible"));
+    advertise_ = new QPushButton(tr("Accept nearby requests"));
     scanButtons->addWidget(search_);
     scanButtons->addWidget(advertise_);
     nearbyLayout->addLayout(scanButtons);
@@ -76,7 +79,8 @@ BluetoothDialog::BluetoothDialog(const QString& nickname, QWidget* parent) : QDi
     layout->addWidget(nearby);
 
     auto* connectionButtons = new QHBoxLayout;
-    listen_ = new QPushButton(tr("Listen for requests"));
+    listen_ = new QPushButton(tr("Listen by address"));
+    listen_->setToolTip(tr("Accept a request from someone who already knows your Bluetooth address."));
     connect_ = new QPushButton(tr("Connect"));
     stop_ = new QPushButton(tr("Disconnect"));
     connectionButtons->addWidget(listen_);
@@ -118,9 +122,15 @@ BluetoothDialog::BluetoothDialog(const QString& nickname, QWidget* parent) : QDi
         connect(process, &QProcess::stateChanged, this, &BluetoothDialog::refresh);
     }
     const auto reportFailure = [this](QProcess& process, QLabel* status) {
-        connect(&process, &QProcess::errorOccurred, this, [&process, status](QProcess::ProcessError error) {
+        connect(&process, &QProcess::errorOccurred, this, [this, &process, status](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
+                if (&process == &chat_) {
+                    listening_ = false;
+                    automaticListener_ = false;
+                    if (running(visibility_)) visibility_.kill();
+                }
                 status->setText(tr("Could not start the Bluetooth helper."));
+                refresh();
             } else if (error == QProcess::WriteError) {
                 status->setText(tr("Could not send to the Bluetooth helper."));
                 process.kill();
@@ -137,7 +147,10 @@ BluetoothDialog::BluetoothDialog(const QString& nickname, QWidget* parent) : QDi
     connect(&chat_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus exit) {
         connectTimeout_.stop();
         pendingRequest_ = false;
+        listening_ = false;
+        automaticListener_ = false;
         peer_.clear();
+        if (running(visibility_)) visibility_.kill();
         const auto error = QString::fromUtf8(chat_.readAllStandardError()).trimmed();
         if (exit == QProcess::NormalExit && code != 0) {
             chatStatus_->setText(error.isEmpty() ? tr("Bluetooth connection failed.") : error);
@@ -156,7 +169,9 @@ BluetoothDialog::BluetoothDialog(const QString& nickname, QWidget* parent) : QDi
         } else if (scanTimedOut_) {
             searchStatus_->setText(tr("Search timed out. Results may be incomplete."));
         } else if (exit == QProcess::NormalExit && code == 0) {
-            searchStatus_->setText(peers_->count() == 0 ? tr("No visible TerMess users found.") : QString{});
+            searchStatus_->setText(peers_->count() == 0
+                ? tr("No TerMess users found. Check pairing and ask the other person to accept nearby requests.")
+                : QString{});
         } else {
             const auto error = QString::fromUtf8(scan_.readAllStandardError()).trimmed();
             searchStatus_->setText(error.isEmpty() ? tr("Bluetooth search failed.") : error);
@@ -200,7 +215,13 @@ BluetoothDialog::BluetoothDialog(const QString& nickname, QWidget* parent) : QDi
     connect(advertise_, &QPushButton::clicked, this, [this] {
         if (running(visibility_)) {
             visibility_.kill();
+            if (automaticListener_ && listening_) chat_.kill();
         } else {
+            if (!running(chat_)) {
+                transcript_->clear();
+                automaticListener_ = true;
+                start(chat_, QStringLiteral("listen"), chatStatus_);
+            }
             start(visibility_, QStringLiteral("visible"), visibilityStatus_);
         }
     });
@@ -250,6 +271,7 @@ void BluetoothDialog::start(QProcess& process, const QString& mode, QLabel* stat
     const auto helper = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("termess-bluetooth"));
 #endif
     status->setText(tr("Starting Bluetooth…"));
+    if (&process == &chat_) listening_ = mode == QStringLiteral("listen");
     if (&process == &scan_) {
         scanTimedOut_ = false;
         scanTimeout_.start();
@@ -269,6 +291,8 @@ void BluetoothDialog::readChat() {
         if (line == "LISTENING") {
             chatStatus_->setText(tr("Listening for a Bluetooth request…"));
         } else if (line.startsWith("REQUEST ")) {
+            listening_ = false;
+            if (running(visibility_)) visibility_.kill();
             chatStatus_->setText(tr("Incoming request from %1").arg(QString::fromLatin1(line.mid(8))));
             pendingRequest_ = true;
             connectTimeout_.start();
@@ -316,8 +340,8 @@ void BluetoothDialog::refresh() {
     reject_->setVisible(pendingRequest_);
     search_->setEnabled(validNickname);
     search_->setText(running(scan_) ? tr("Restart search") : tr("Find nearby"));
-    advertise_->setEnabled(validNickname);
-    advertise_->setText(running(visibility_) ? tr("Turn visibility off") : tr("Become visible"));
+    advertise_->setEnabled(validNickname && (!active || listening_ || running(visibility_)));
+    advertise_->setText(running(visibility_) ? tr("Stop accepting nearby requests") : tr("Accept nearby requests"));
     composer_->setEnabled(active && !peer_.isEmpty());
     send_->setEnabled(composer_->isEnabled());
 }

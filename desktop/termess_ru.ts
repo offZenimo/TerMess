@@ -630,6 +630,154 @@
             <source>Unexpected sign-in response.</source>
             <translation>Неожиданный ответ сервера при входе.</translation>
         </message>
+        <message>
+            <source>Use the same device key to sign in to your account again. Leave it empty to enter as a guest.</source>
+            <translation>Для повторного входа используйте тот же ключ устройства. Оставьте поле пустым, чтобы войти как гость.</translation>
+        </message>
+        <message>
+            <source>Selected files</source>
+            <translation>Выбранные файлы</translation>
+        </message>
+        <message>
+            <source>Remove selected file</source>
+            <translation>Убрать выбранный файл</translation>
+        </message>
+        <message>
+            <source>TerMess logo</source>
+            <translation>Логотип TerMess</translation>
+        </message>
+        <message>
+            <source>Version %1</source>
+            <translation>Версия %1</translation>
+        </message>
+        <message>
+            <source>Font license…</source>
+            <translation>Лицензия шрифта…</translation>
+        </message>
+        <message>
+            <source>Font license</source>
+            <translation>Лицензия шрифта</translation>
+        </message>
+        <message>
+            <source>The file caption exceeds 256 UTF-8 bytes.</source>
+            <translation>Подпись к файлу превышает 256 байт UTF-8.</translation>
+        </message>
+        <message>
+            <source>This server does not support file captions.</source>
+            <translation>Этот сервер не поддерживает подписи к файлам.</translation>
+        </message>
+        <message>
+            <source>Choose files to send</source>
+            <translation>Выберите файлы для отправки</translation>
+        </message>
+        <message>
+            <source>Only local files can be attached.</source>
+            <translation>Можно прикреплять только локальные файлы.</translation>
+        </message>
+        <message>
+            <source>%1 exceeds the %2 MiB file limit.</source>
+            <translation>Файл %1 превышает лимит %2 МиБ.</translation>
+        </message>
+        <message>
+            <source>Select up to %1 files at once.</source>
+            <translation>Выберите не более %1 файлов за раз.</translation>
+        </message>
+        <message>
+            <source>Add a caption to the selected files</source>
+            <translation>Добавьте подпись к выбранным файлам</translation>
+        </message>
+        <message>
+            <source>Select files, add a caption, then send.</source>
+            <translation>Выберите файлы, добавьте подпись и нажмите «Отправить».</translation>
+        </message>
+        <message>
+            <source>Copy selection</source>
+            <translation>Копировать выделенное</translation>
+        </message>
+        <message>
+            <source>Reply to %1: %2</source>
+            <translation>Ответ для %1: %2</translation>
+        </message>
+        <message>
+            <source>Original message unavailable</source>
+            <translation>Исходное сообщение недоступно</translation>
+        </message>
+        <message>
+            <source>Third-party licenses…</source>
+            <translation>Лицензии сторонних компонентов…</translation>
+        </message>
+        <message>
+            <source>Third-party licenses</source>
+            <translation>Лицензии сторонних компонентов</translation>
+        </message>
+        <message>
+            <source>Like</source>
+            <translation>Нравится</translation>
+        </message>
+        <message>
+            <source>Heart</source>
+            <translation>Сердце</translation>
+        </message>
+        <message>
+            <source>Laugh</source>
+            <translation>Смех</translation>
+        </message>
+        <message>
+            <source>New messages</source>
+            <translation>Новые сообщения</translation>
+        </message>
+        <message>
+            <source>New reactions</source>
+            <translation>Новые реакции</translation>
+        </message>
+        <message>
+            <source>Hide message content in notifications</source>
+            <translation>Скрывать содержание сообщений в уведомлениях</translation>
+        </message>
+        <message>
+            <source>New reaction in %1</source>
+            <translation>Новая реакция в чате %1</translation>
+        </message>
+        <message>
+            <source> (%1 reactions)</source>
+            <translation> (реакций: %1)</translation>
+        </message>
+        <message>
+            <source>Sort important messages</source>
+            <translation>Сортировка важных сообщений</translation>
+        </message>
+        <message>
+            <source>Newest messages first</source>
+            <translation>Сначала недавно отправленные</translation>
+        </message>
+        <message>
+            <source>Recently marked first</source>
+            <translation>Сначала недавно отмеченные</translation>
+        </message>
+        <message>
+            <source>Block %1…</source>
+            <translation>Заблокировать %1…</translation>
+        </message>
+        <message>
+            <source>Folders</source>
+            <translation>Папки</translation>
+        </message>
+        <message>
+            <source>New folder…</source>
+            <translation>Новая папка…</translation>
+        </message>
+        <message>
+            <source>New folder</source>
+            <translation>Новая папка</translation>
+        </message>
+        <message>
+            <source>Folder name</source>
+            <translation>Название папки</translation>
+        </message>
+        <message>
+            <source>Pinned messages</source>
+            <translation>Закреплённые сообщения</translation>
+        </message>
     </context>
 <context>
     <name>AttachmentTransfer</name>
@@ -839,6 +987,61 @@
         <message>
             <source>You: %1</source>
             <translation>Вы: %1</translation>
+        </message>
+        <message>
+            <source>Pair the devices in your system Bluetooth settings. One person accepts nearby requests, and the other finds and selects them.</source>
+            <translation>Сопрягите устройства в системных настройках Bluetooth. Один участник включает приём запросов поблизости, второй находит его и подключается.</translation>
+        </message>
+        <message>
+            <source>Accept nearby requests</source>
+            <translation>Принимать запросы поблизости</translation>
+        </message>
+        <message>
+            <source>Listen by address</source>
+            <translation>Ожидать запрос по адресу</translation>
+        </message>
+        <message>
+            <source>Accept a request from someone who already knows your Bluetooth address.</source>
+            <translation>Принимать запрос от собеседника, который уже знает ваш Bluetooth-адрес.</translation>
+        </message>
+        <message>
+            <source>No TerMess users found. Check pairing and ask the other person to accept nearby requests.</source>
+            <translation>Пользователи TerMess не найдены. Проверьте сопряжение и попросите собеседника включить приём запросов поблизости.</translation>
+        </message>
+        <message>
+            <source>Stop accepting nearby requests</source>
+            <translation>Остановить приём запросов поблизости</translation>
+        </message>
+    </context>
+    <context>
+        <name>MediaPreview</name>
+        <message>
+            <source>Back to messages</source>
+            <translation>Назад к сообщениям</translation>
+        </message>
+        <message>
+            <source>Fit to window</source>
+            <translation>По размеру окна</translation>
+        </message>
+        <message>
+            <source>Image zoom</source>
+            <translation>Масштаб изображения</translation>
+        </message>
+        <message>
+            <source>Play</source>
+            <translation>Воспроизвести</translation>
+        </message>
+        <message>
+            <source>Pause</source>
+            <translation>Пауза</translation>
+        </message>
+        <message>
+            <source>Playback position</source>
+            <translation>Позиция воспроизведения</translation>
+        </message>
+        <message>
+            <source>This media file could not be played.</source>
+            <translation>Не удалось воспроизвести этот медиафайл.</translation>
         </message>
     </context>
 </TS>

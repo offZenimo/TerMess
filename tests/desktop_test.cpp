@@ -7,6 +7,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QDialog>
+#include <QDragEnterEvent>
 #include <QDir>
 #include <QFileDialog>
 #include <QInputDialog>
@@ -14,6 +15,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMimeData>
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -368,20 +370,21 @@ void DesktopTest::chatsWithExistingServer() {
     sendMessage(bob, reply);
     auto* alicesTranscript = widget<QTextBrowser>(alice, "transcript");
     QTRY_VERIFY(alicesTranscript->toPlainText().contains(reply));
-    QVERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("Reply to #1")));
+    QVERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("Reply to alice:")));
+    QVERIFY(alicesTranscript->toHtml().contains(QStringLiteral("termess-reply:1")));
     QTRY_VERIFY(!widget<QPushButton>(bob, "replyPreview")->isVisible());
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Pin message")));
     QTRY_VERIFY(widget<QPushButton>(alice, "pinnedMessages")->isVisible());
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
-    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("👍 Like"), QStringLiteral("React")));
-    QTRY_VERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("👍")));
+    QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Like"), QStringLiteral("React")));
+    QTRY_VERIFY(alicesTranscript->toHtml().contains(QStringLiteral("termess-emoji:/like.png")));
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("More emoji…"), QStringLiteral("React"), [] {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         if (dialog && dialog->objectName() == QStringLiteral("emojiReactionDialog")) {
             for (auto* emoji : dialog->findChildren<QPushButton*>()) {
-                if (emoji->text() == QStringLiteral("🔥")) {
+                if (emoji->accessibleName() == QStringLiteral("🔥") && !emoji->icon().isNull()) {
                     emoji->click();
                     return;
                 }
@@ -389,7 +392,7 @@ void DesktopTest::chatsWithExistingServer() {
             dialog->reject();
         }
     }));
-    QTRY_VERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("🔥")));
+    QTRY_VERIFY(alicesTranscript->toHtml().contains(QStringLiteral("termess-emoji:/fire.png")));
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Forward message…"), {},
         forwardDialogInput(QStringLiteral("alice"), true)));
@@ -398,7 +401,7 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());
     QVERIFY(triggerMessageAction(bob, text, QStringLiteral("Forward message…"), {},
         forwardDialogInput(QStringLiteral("alice"), false)));
-    QTRY_COMPARE(alicesTranscript->toPlainText().count(text), 3);
+    QTRY_COMPARE(alicesTranscript->toPlainText().split(QLatin1Char('\n')).count(text), 3);
     QVERIFY(!alicesTranscript->toPlainText().contains(QStringLiteral("Forwarded message")));
     QCOMPARE(alicesTranscript->toHtml().count(QStringLiteral("termess-author:alice")), 1);
 
@@ -439,9 +442,12 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(attach->isEnabled());
     QTRY_VERIFY(!attach->toolTip().isEmpty());
     const auto caption = QStringLiteral("Подпись к вложению");
-    widget<QLineEdit>(alice, "composer")->setText(caption);
     selectFileInDialog(alice, path);
     attach->click();
+    auto* attachmentDraft = widget<QListWidget>(alice, "attachmentDraft");
+    QCOMPARE(attachmentDraft->count(), 1);
+    QVERIFY(!bobsTranscript->toPlainText().contains(QStringLiteral("данные.bin")));
+    sendMessage(alice, caption);
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("данные.bin")));
     QVERIFY(bobsTranscript->toPlainText().contains(caption));
     QTRY_COMPARE(attach->text(), QStringLiteral("Attach file…"));
@@ -471,7 +477,20 @@ void DesktopTest::chatsWithExistingServer() {
     QTRY_VERIFY(!bobsTranscript->toPlainText().contains(QStringLiteral("данные.bin")));
     selectFileInDialog(alice, path);
     attach->click();
+    const auto secondPath = directory.filePath(QStringLiteral("second.bin"));
+    QVERIFY(QFile::copy(path, secondPath));
+    QMimeData dropData;
+    dropData.setUrls({QUrl::fromLocalFile(secondPath)});
+    QDragEnterEvent drag(QPoint(40, 100), Qt::CopyAction, &dropData, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&alice, &drag);
+    QVERIFY(drag.isAccepted());
+    QDropEvent drop(QPointF(40, 100), Qt::CopyAction, &dropData, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&alice, &drop);
+    QVERIFY(drop.isAccepted());
+    QCOMPARE(attachmentDraft->count(), 2);
+    widget<QPushButton>(alice, "sendButton")->click();
     QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("данные.bin")));
+    QTRY_VERIFY(bobsTranscript->toPlainText().contains(QStringLiteral("second.bin")));
 
     auto* disconnect = bob.findChild<QAction*>(QStringLiteral("disconnectAction"));
     QVERIFY(disconnect);

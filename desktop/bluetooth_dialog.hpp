@@ -33,6 +33,8 @@ private:
     QTimer scanTimeout_;
     QString peer_;
     bool pendingRequest_ = false;
+    bool listening_ = false;
+    bool automaticListener_ = false;
     bool restartScan_ = false;
     bool scanTimedOut_ = false;
     QLineEdit* nickname_;
