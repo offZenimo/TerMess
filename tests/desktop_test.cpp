@@ -20,6 +20,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMimeData>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -147,6 +148,7 @@ private slots:
     void clientShowsSignInErrorAndCanRetry();
     void loadsBundledReactionFont();
     void previewsCachedImageAtOriginalResolution();
+    void previewsUtf8TextAsPlainText();
     void acknowledgesArrivalAndReadsOnlyVisibleMessages();
     void chatsWithExistingServer();
 };
@@ -175,6 +177,18 @@ void DesktopTest::previewsCachedImageAtOriginalResolution() {
     QCOMPARE(viewport->transform().m11(), 2.0);
     preview.reset();
     QCOMPARE(viewport->scene()->items().size(), 0);
+}
+
+void DesktopTest::previewsUtf8TextAsPlainText() {
+    MediaPreview preview;
+    preview.show();
+    const auto text = QStringLiteral("Строка\n<b>Без HTML</b>");
+    QVERIFY(preview.openCached(QStringLiteral("notes.txt"), text.toUtf8()));
+    auto* document = preview.findChild<QPlainTextEdit*>(QStringLiteral("attachmentTextPreview"));
+    QVERIFY(document && document->isVisible());
+    QCOMPARE(document->toPlainText(), text);
+    preview.reset();
+    QVERIFY(document->toPlainText().isEmpty());
 }
 
 void DesktopTest::acknowledgesArrivalAndReadsOnlyVisibleMessages() {
@@ -327,6 +341,18 @@ void DesktopTest::clientShowsSignInErrorAndCanRetry() {
     QVERIFY(QMetaObject::invokeMethod(transcript, "anchorClicked", Qt::DirectConnection,
         Q_ARG(QUrl, QUrl(QStringLiteral("termess-author:carol")))));
     QCOMPARE(chats->currentItem()->text(), QStringLiteral("carol"));
+    auto* chatSearch = widget<QLineEdit>(window, "chatListSearch");
+    chatSearch->setText(QStringLiteral("BOB"));
+    QVERIFY(chats->item(1)->isHidden());
+    QVERIFY(!chats->item(0)->isHidden());
+    chatSearch->clear();
+    chats->setCurrentRow(0);
+    next->write("MSG bob **Readable** search\n");
+    QTRY_VERIFY(transcript->toPlainText().contains(QStringLiteral("Readable search")));
+    widget<QPushButton>(window, "findInChat")->click();
+    search->setText(QStringLiteral("Readable"));
+    QCOMPARE(transcript->textCursor().selectedText(), QStringLiteral("Readable"));
+    widget<QPushButton>(window, "closeChatSearch")->click();
 
     window.resize(440, 520);
     QTRY_VERIFY(!chats->isVisible());
