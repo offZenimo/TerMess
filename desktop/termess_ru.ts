@@ -591,45 +591,6 @@
         <source>New message in %1</source>
         <translation>Новое сообщение в чате %1</translation>
     </message>
-</context>
-    <context>
-        <name>ServerConnection</name>
-        <message>
-            <source>Connection closed.</source>
-            <translation>Соединение закрыто.</translation>
-        </message>
-        <message>
-            <source>Could not send the command.</source>
-            <translation>Не удалось отправить команду.</translation>
-        </message>
-        <message>
-            <source>Could not send the sign-in request.</source>
-            <translation>Не удалось отправить запрос на вход.</translation>
-        </message>
-        <message>
-            <source>Disconnected.</source>
-            <translation>Вы отключились.</translation>
-        </message>
-        <message>
-            <source>Invalid nickname or device key. Account sign-in requires 127.0.0.1.</source>
-            <translation>Недопустимый ник или ключ. Для входа в аккаунт используйте 127.0.0.1.</translation>
-        </message>
-        <message>
-            <source>Sign-in rejected (%1).</source>
-            <translation>Сервер отклонил вход (%1).</translation>
-        </message>
-        <message>
-            <source>The server did not respond.</source>
-            <translation>Сервер не ответил.</translation>
-        </message>
-        <message>
-            <source>The server response exceeded the protocol limit.</source>
-            <translation>Ответ сервера превышает допустимую длину.</translation>
-        </message>
-        <message>
-            <source>Unexpected sign-in response.</source>
-            <translation>Неожиданный ответ сервера при входе.</translation>
-        </message>
         <message>
             <source>Use the same device key to sign in to your account again. Leave it empty to enter as a guest.</source>
             <translation>Для повторного входа используйте тот же ключ устройства. Оставьте поле пустым, чтобы войти как гость.</translation>
@@ -990,6 +951,485 @@ In View, you can hide the text of messages in system notifications.</source>
 
 Содержание системных уведомлений можно скрыть в меню «Вид».</translation>
         </message>
+        <message>
+            <source>Settings</source>
+            <translation>Настройки</translation>
+        </message>
+        <message>
+            <source>Select a chat</source>
+            <translation>Выберите чат</translation>
+        </message>
+        <message>
+            <source>Search chats</source>
+            <translation>Поиск чатов</translation>
+        </message>
+        <message>
+            <source>Chat options</source>
+            <translation>Действия чата</translation>
+        </message>
+        <message>
+            <source>Conversation</source>
+            <translation>Переписка</translation>
+        </message>
+        <message>
+            <source>Choose folder…</source>
+            <translation>Выбрать папку…</translation>
+        </message>
+        <message>
+            <source>Save attachments in</source>
+            <translation>Папка для вложений</translation>
+        </message>
+        <message>
+            <source>Incoming files are held temporarily. You choose which files to save.</source>
+            <translation>Входящие файлы хранятся временно. Вы сами выбираете, какие вложения сохранить.</translation>
+        </message>
+        <message>
+            <source>Format message</source>
+            <translation>Формат текста</translation>
+        </message>
+        <message>
+            <source>Bold</source>
+            <translation>Жирный</translation>
+        </message>
+        <message>
+            <source>Italic</source>
+            <translation>Курсив</translation>
+        </message>
+        <message>
+            <source>Strikethrough</source>
+            <translation>Зачёркнутый</translation>
+        </message>
+        <message>
+            <source>Inline code</source>
+            <translation>Строчный код</translation>
+        </message>
+        <message>
+            <source>File…</source>
+            <translation>Файл…</translation>
+        </message>
+        <message>
+            <source>Voice</source>
+            <translation>Голос</translation>
+        </message>
+        <message>
+            <source>Calendar</source>
+            <translation>Календарь</translation>
+        </message>
+        <message>
+            <source>Jump to date</source>
+            <translation>Перейти к дате</translation>
+        </message>
+        <message>
+            <source>Go to date</source>
+            <translation>Перейти</translation>
+        </message>
+        <message>
+            <source>Today</source>
+            <translation>Сегодня</translation>
+        </message>
+        <message>
+            <source>Application menu</source>
+            <translation>Меню приложения</translation>
+        </message>
+        <message>
+            <source>No messages on this date.</source>
+            <translation>За эту дату сообщений нет.</translation>
+        </message>
+        <message>
+            <source>This server cannot load history by date.</source>
+            <translation>Сервер не поддерживает загрузку сообщений по дате.</translation>
+        </message>
+        <message>
+            <source>Saved</source>
+            <translation>Сохранённое</translation>
+        </message>
+        <message>
+            <source>Arrange folders…</source>
+            <translation>Порядок папок…</translation>
+        </message>
+        <message>
+            <source>Arrange folders</source>
+            <translation>Порядок папок</translation>
+        </message>
+        <message>
+            <source>Move up</source>
+            <translation>Выше</translation>
+        </message>
+        <message>
+            <source>Move down</source>
+            <translation>Ниже</translation>
+        </message>
+        <message>
+            <source>Remove folder</source>
+            <translation>Удалить папку</translation>
+        </message>
+        <message>
+            <source>Restore default folders</source>
+            <translation>Вернуть стандартные папки</translation>
+        </message>
+        <message>
+            <source>Message options</source>
+            <translation>Действия с сообщением</translation>
+        </message>
+        <message>
+            <source>Chat timer · %1 s</source>
+            <translation>Таймер чата · %1 с</translation>
+        </message>
+        <message>
+            <source>Chat timer</source>
+            <translation>Таймер чата</translation>
+        </message>
+        <message>
+            <source>Chat timer enabled · %1 s</source>
+            <translation>Таймер чата включён · %1 с</translation>
+        </message>
+        <message>
+            <source>Chat timer disabled</source>
+            <translation>Таймер чата выключен</translation>
+        </message>
+        <message>
+            <source>Timer for next message…</source>
+            <translation>Таймер следующего сообщения…</translation>
+        </message>
+        <message>
+            <source>Next message · %1 s</source>
+            <translation>Следующее сообщение · %1 с</translation>
+        </message>
+        <message>
+            <source>Use chat timer</source>
+            <translation>По таймеру чата</translation>
+        </message>
+        <message>
+            <source>Custom…</source>
+            <translation>Другое время…</translation>
+        </message>
+        <message>
+            <source>%1 seconds</source>
+            <translation>%1 с</translation>
+        </message>
+        <message>
+            <source>Seconds</source>
+            <translation>Секунды</translation>
+        </message>
+        <message>
+            <source>My profile</source>
+            <translation>Мой профиль</translation>
+        </message>
+        <message>
+            <source>Profile</source>
+            <translation>Профиль</translation>
+        </message>
+        <message>
+            <source>Username</source>
+            <translation>Имя пользователя</translation>
+        </message>
+        <message>
+            <source>Display name</source>
+            <translation>Отображаемое имя</translation>
+        </message>
+        <message>
+            <source>Bio</source>
+            <translation>О себе</translation>
+        </message>
+        <message>
+            <source>Avatar URL</source>
+            <translation>Ссылка на аватар</translation>
+        </message>
+        <message>
+            <source>Profile data is unavailable.</source>
+            <translation>Данные профиля недоступны.</translation>
+        </message>
+        <message>
+            <source>Sign in with a device key to edit your profile.</source>
+            <translation>Для редактирования профиля войдите с ключом устройства.</translation>
+        </message>
+        <message>
+            <source>Use an HTTPS avatar URL and shorten the name, bio, or link.</source>
+            <translation>Укажите HTTPS-ссылку на аватар и сократите имя, описание или ссылку.</translation>
+        </message>
+        <message>
+            <source>Wait for the current request and try again.</source>
+            <translation>Дождитесь завершения текущего запроса и повторите попытку.</translation>
+        </message>
+        <message>
+            <source>Could not save your profile.</source>
+            <translation>Не удалось сохранить профиль.</translation>
+        </message>
+        <message>
+            <source>Could not save all profile fields.</source>
+            <translation>Не удалось сохранить все поля профиля.</translation>
+        </message>
+        <message>
+            <source>Profile saved.</source>
+            <translation>Профиль сохранён.</translation>
+        </message>
+        <message>
+            <source>Create a Wi-Fi room</source>
+            <translation>Создать чат по Wi-Fi</translation>
+        </message>
+        <message>
+            <source>Find a Wi-Fi room</source>
+            <translation>Найти чат по Wi-Fi</translation>
+        </message>
+        <message>
+            <source>Local IPv4 address</source>
+            <translation>Локальный IPv4-адрес</translation>
+        </message>
+        <message>
+            <source>Nearby rooms</source>
+            <translation>Чаты рядом</translation>
+        </message>
+        <message>
+            <source>Invitation</source>
+            <translation>Приглашение</translation>
+        </message>
+        <message>
+            <source>Scan again</source>
+            <translation>Искать снова</translation>
+        </message>
+        <message>
+            <source>Copy Wi-Fi invitation</source>
+            <translation>Копировать приглашение Wi-Fi</translation>
+        </message>
+        <message>
+            <source>Wi-Fi invitation copied.</source>
+            <translation>Приглашение Wi-Fi скопировано.</translation>
+        </message>
+        <message>
+            <source>Starting your local room…</source>
+            <translation>Запускаем локальный чат…</translation>
+        </message>
+        <message>
+            <source>Joining the local room…</source>
+            <translation>Подключаемся к локальному чату…</translation>
+        </message>
+        <message>
+            <source>Disconnect before switching to a local room.</source>
+            <translation>Отключитесь от сервера перед входом в локальный чат.</translation>
+        </message>
+        <message>
+            <source>Use the address on your Wi-Fi network. Share the invitation with the people you want to join.</source>
+            <translation>Выберите адрес в вашей сети Wi-Fi. Поделитесь приглашением с участниками.</translation>
+        </message>
+        <message>
+            <source>Choose a nearby room and paste its invitation. You can also paste an invitation directly if discovery is unavailable.</source>
+            <translation>Выберите чат рядом и вставьте приглашение. Если поиск недоступен, вставьте приглашение напрямую.</translation>
+        </message>
+        <message>
+            <source>Paste a valid invitation for your local network.</source>
+            <translation>Вставьте действительное приглашение для вашей локальной сети.</translation>
+        </message>
+        <message>
+            <source>This invitation belongs to another room. Clear the selection or choose the matching room.</source>
+            <translation>Приглашение относится к другому чату. Снимите выделение или выберите нужный чат.</translation>
+        </message>
+        <message>
+            <source>Room created. Copy the invitation from the Connection menu.</source>
+            <translation>Чат создан. Приглашение можно скопировать в меню подключения.</translation>
+        </message>
+        <message>
+            <source>Keyboard shortcuts</source>
+            <translation>Горячие клавиши</translation>
+        </message>
+        <message>
+            <source>%1 — New chat</source>
+            <translation>%1 — новый чат</translation>
+        </message>
+        <message>
+            <source>%1 — Find in chat</source>
+            <translation>%1 — поиск в чате</translation>
+        </message>
+        <message>
+            <source>Ctrl+L — Chat list</source>
+            <translation>Ctrl+L — список чатов</translation>
+        </message>
+        <message>
+            <source>Ctrl+M — Message field</source>
+            <translation>Ctrl+M — поле сообщения</translation>
+        </message>
+        <message>
+            <source>Esc — Close chat</source>
+            <translation>Esc — закрыть чат</translation>
+        </message>
+        <message>
+            <source>Appearance</source>
+            <translation>Оформление</translation>
+        </message>
+        <message>
+            <source>Notifications</source>
+            <translation>Уведомления</translation>
+        </message>
+        <message>
+            <source>Files</source>
+            <translation>Файлы</translation>
+        </message>
+        <message>
+            <source>By word</source>
+            <translation>По словам</translation>
+        </message>
+        <message>
+            <source>Search mode</source>
+            <translation>Режим поиска</translation>
+        </message>
+        <message>
+            <source>Organize message</source>
+            <translation>Разложить по папкам</translation>
+        </message>
+        <message>
+            <source>Unblock %1</source>
+            <translation>Разблокировать %1</translation>
+        </message>
+        <message>
+            <source>Edit message…</source>
+            <translation>Редактировать сообщение…</translation>
+        </message>
+        <message>
+            <source>This text cannot be sent to the server.</source>
+            <translation>Этот текст нельзя отправить на сервер.</translation>
+        </message>
+        <message>
+            <source>Show in folder</source>
+            <translation>Показать в папке</translation>
+        </message>
+        <message>
+            <source>Open file</source>
+            <translation>Открыть файл</translation>
+        </message>
+        <message>
+            <source>Recording duration</source>
+            <translation>Длительность записи</translation>
+        </message>
+        <message>
+            <source>▶  Voice message</source>
+            <translation>▶  Голосовое сообщение</translation>
+        </message>
+        <message>
+            <source>Ⅱ  Pause voice message</source>
+            <translation>Ⅱ  Приостановить голосовое</translation>
+        </message>
+        <message>
+            <source>Could not play this voice message. Check the audio output.</source>
+            <translation>Не удалось воспроизвести голосовое. Проверьте устройство вывода.</translation>
+        </message>
+        <message>
+            <source>Could not open this voice message.</source>
+            <translation>Не удалось открыть голосовое сообщение.</translation>
+        </message>
+        <message>
+            <source>Anonymous voting</source>
+            <translation>Анонимное голосование</translation>
+        </message>
+        <message>
+            <source>Vote for this option</source>
+            <translation>Голосовать за этот вариант</translation>
+        </message>
+        <message>
+            <source>Voters · %1</source>
+            <translation>Голосовали за «%1»</translation>
+        </message>
+        <message>
+            <source>Voters</source>
+            <translation>Кто голосовал</translation>
+        </message>
+        <message>
+            <source>No votes for this option yet.</source>
+            <translation>За этот вариант пока никто не голосовал.</translation>
+        </message>
+        <message>
+            <source>Choose an existing chat</source>
+            <translation>Выберите чат</translation>
+        </message>
+        <message>
+            <source>Existing chat</source>
+            <translation>Из списка чатов</translation>
+        </message>
+        <message>
+            <source>%1 (@%2)</source>
+            <translation>%1 (@%2)</translation>
+        </message>
+        <message>
+            <source>Connect to a local IPv4 network first.</source>
+            <translation>Сначала подключитесь к локальной сети IPv4.</translation>
+        </message>
+        <message>
+            <source>Choose image…</source>
+            <translation>Выбрать изображение…</translation>
+        </message>
+        <message>
+            <source>Choose image</source>
+            <translation>Выберите изображение</translation>
+        </message>
+        <message>
+            <source>Remove avatar</source>
+            <translation>Удалить аватар</translation>
+        </message>
+        <message>
+            <source>Images (*.jpg *.jpeg *.png *.webp *.bmp)</source>
+            <translation>Изображения (*.jpg *.jpeg *.png *.webp *.bmp)</translation>
+        </message>
+        <message>
+            <source>Could not read the image. Choose a smaller JPEG, PNG, WebP or BMP file.</source>
+            <translation>Не удалось прочитать изображение. Выберите JPEG, PNG, WebP или BMP меньшего размера.</translation>
+        </message>
+        <message>
+            <source>Disconnected from the Wi-Fi room.</source>
+            <translation>Соединение с локальным чатом закрыто.</translation>
+        </message>
+        <message>
+            <source>Wi-Fi · Local room</source>
+            <translation>Wi-Fi · Локальный чат</translation>
+        </message>
+    </context>
+    <context>
+        <name>ServerConnection</name>
+        <message>
+            <source>Connection closed.</source>
+            <translation>Соединение закрыто.</translation>
+        </message>
+        <message>
+            <source>Could not send the command.</source>
+            <translation>Не удалось отправить команду.</translation>
+        </message>
+        <message>
+            <source>Could not send the sign-in request.</source>
+            <translation>Не удалось отправить запрос на вход.</translation>
+        </message>
+        <message>
+            <source>Disconnected.</source>
+            <translation>Вы отключились.</translation>
+        </message>
+        <message>
+            <source>Invalid nickname or device key. Account sign-in requires 127.0.0.1.</source>
+            <translation>Недопустимый ник или ключ. Для входа в аккаунт используйте 127.0.0.1.</translation>
+        </message>
+        <message>
+            <source>Sign-in rejected (%1).</source>
+            <translation>Сервер отклонил вход (%1).</translation>
+        </message>
+        <message>
+            <source>The server did not respond.</source>
+            <translation>Сервер не ответил.</translation>
+        </message>
+        <message>
+            <source>The server response exceeded the protocol limit.</source>
+            <translation>Ответ сервера превышает допустимую длину.</translation>
+        </message>
+        <message>
+            <source>Unexpected sign-in response.</source>
+            <translation>Неожиданный ответ сервера при входе.</translation>
+        </message>
+        <message>
+            <source>The local server certificate does not match the invitation.</source>
+            <translation>Сертификат локального сервера не совпадает с приглашением.</translation>
+        </message>
+        <message>
+            <source>Could not verify the local room invitation or establish TLS.</source>
+            <translation>Не удалось проверить приглашение или установить TLS-соединение.</translation>
+        </message>
+        <message>
+            <source>Invalid local room invitation.</source>
+            <translation>Приглашение в локальный чат недействительно.</translation>
+        </message>
     </context>
 <context>
     <name>AttachmentTransfer</name>
@@ -1224,6 +1664,14 @@ In View, you can hide the text of messages in system notifications.</source>
             <source>Stop accepting nearby requests</source>
             <translation>Остановить приём запросов поблизости</translation>
         </message>
+        <message>
+            <source>Your Bluetooth address</source>
+            <translation>Ваш Bluetooth-адрес</translation>
+        </message>
+        <message>
+            <source>Unavailable</source>
+            <translation>Недоступен</translation>
+        </message>
     </context>
     <context>
         <name>MediaPreview</name>
@@ -1255,6 +1703,10 @@ In View, you can hide the text of messages in system notifications.</source>
             <source>This media file could not be played.</source>
             <translation>Не удалось воспроизвести этот медиафайл.</translation>
         </message>
+        <message>
+            <source>Text attachment</source>
+            <translation>Текстовое вложение</translation>
+        </message>
     </context>
     <context>
         <name>VoiceRecorder</name>
@@ -1277,6 +1729,61 @@ In View, you can hide the text of messages in system notifications.</source>
         <message>
             <source>Could not save the recording.</source>
             <translation>Не удалось сохранить запись.</translation>
+        </message>
+        <message>
+            <source>No microphone was found. Check the system recording device.</source>
+            <translation>Микрофон не найден. Проверьте устройство записи в настройках системы.</translation>
+        </message>
+    </context>
+    <context>
+        <name>LocalRoom</name>
+        <message>
+            <source>The local server did not start in time.</source>
+            <translation>Локальный сервер не запустился вовремя.</translation>
+        </message>
+        <message>
+            <source>Could not start the local server helper.</source>
+            <translation>Не удалось запустить локальный сервер.</translation>
+        </message>
+        <message>
+            <source>The local room has closed.</source>
+            <translation>Локальный чат закрыт.</translation>
+        </message>
+        <message>
+            <source>Could not create the room certificate.</source>
+            <translation>Не удалось создать сертификат комнаты.</translation>
+        </message>
+        <message>
+            <source>Could not read the room certificate.</source>
+            <translation>Не удалось прочитать сертификат комнаты.</translation>
+        </message>
+        <message>
+            <source>The room certificate is invalid.</source>
+            <translation>Сертификат комнаты недействителен.</translation>
+        </message>
+        <message>
+            <source>Hosting requires termess-server and OpenSSL on this computer.</source>
+            <translation>Для создания чата нужны termess-server и OpenSSL на этом компьютере.</translation>
+        </message>
+        <message>
+            <source>Could not open a port on the selected network.</source>
+            <translation>Не удалось открыть порт в выбранной сети.</translation>
+        </message>
+        <message>
+            <source>Could not create a temporary folder for the room.</source>
+            <translation>Не удалось создать временную папку для чата.</translation>
+        </message>
+        <message>
+            <source>Could not configure the local room certificate.</source>
+            <translation>Не удалось настроить сертификат локального чата.</translation>
+        </message>
+        <message>
+            <source>The selected Wi-Fi address is no longer available.</source>
+            <translation>Выбранный Wi-Fi-адрес больше недоступен.</translation>
+        </message>
+        <message>
+            <source>Could not start TLS on the selected network.</source>
+            <translation>Не удалось запустить защищённое подключение в выбранной сети.</translation>
         </message>
     </context>
 </TS>

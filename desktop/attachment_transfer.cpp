@@ -40,7 +40,7 @@ AttachmentTransfer::AttachmentTransfer(ServerConnection& connection) : connectio
     });
 }
 
-void AttachmentTransfer::sendFile(const QString& path, const QString& chat, const QString& caption) {
+void AttachmentTransfer::sendFile(const QString& path, const QString& chat, const QString& caption, quint64 group) {
     if (isSending() || !connection_.supportsFiles() || chat.size() < 2) {
         return;
     }
@@ -51,7 +51,7 @@ void AttachmentTransfer::sendFile(const QString& path, const QString& chat, cons
         return;
     }
 
-    beginSend(chat, {info.fileName(), {}, caption}, source_.size());
+    beginSend(chat, {info.fileName(), {}, caption}, source_.size(), group);
 }
 
 void AttachmentTransfer::forwardFile(quint64 id, const QString& chat) {
@@ -66,7 +66,7 @@ void AttachmentTransfer::forwardFile(quint64 id, const QString& chat) {
     beginSend(chat, *file, file->contents.size());
 }
 
-void AttachmentTransfer::beginSend(const QString& chat, File file, qint64 size) {
+void AttachmentTransfer::beginSend(const QString& chat, File file, qint64 size, quint64 group) {
     const auto nameBytes = file.name.toUtf8();
     const auto caption = file.caption.toUtf8();
     const auto extended = connection_.supportsExtendedFiles();
@@ -92,8 +92,9 @@ void AttachmentTransfer::beginSend(const QString& chat, File file, qint64 size) 
     const auto kind = chat.startsWith(QLatin1Char('#')) ? "ROOM " : "USER ";
     outgoing_ = Outgoing{chat, std::move(file), size, size, 0, Step::begin, false, {}};
     emit sendingChanged();
-    auto command = QByteArray("FILE BEGIN ") + kind + chat.mid(1).toLatin1() + ' ' + QByteArray::number(size) +
+    auto command = QByteArray(group ? "FILE BEGIN_GROUP " : "FILE BEGIN ") + kind + chat.mid(1).toLatin1() + ' ' + QByteArray::number(size) +
         ' ' + nameBytes.toBase64();
+    if (group) command += ' ' + QByteArray::number(group);
     if (!caption.isEmpty()) {
         command += ' ' + caption.toBase64();
     }

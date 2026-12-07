@@ -10,6 +10,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     const std::string_view target(argv[3]);
+    if (target == "address") return nearby::printLocalAddress();
     if (target == "scan") {
         return nearby::scan();
     }

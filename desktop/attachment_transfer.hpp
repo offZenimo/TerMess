@@ -24,7 +24,7 @@ public:
     explicit AttachmentTransfer(ServerConnection& connection);
 
     bool isSending() const { return outgoing_.has_value(); }
-    void sendFile(const QString& path, const QString& chat, const QString& caption);
+    void sendFile(const QString& path, const QString& chat, const QString& caption, quint64 group);
     void forwardFile(quint64 id, const QString& chat);
     void cancelSend();
     bool consume(const QByteArray& response);
@@ -60,7 +60,7 @@ private:
     };
 
     void queue(const QByteArray& command);
-    void beginSend(const QString& chat, File file, qint64 size);
+    void beginSend(const QString& chat, File file, qint64 size, quint64 group = 0);
     void advanceSend();
     void processAcknowledgement(const QList<QByteArray>& fields);
     void processIncoming(const QList<QByteArray>& fields);

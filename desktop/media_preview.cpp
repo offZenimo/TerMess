@@ -2,6 +2,7 @@
 
 #include <QAudioOutput>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsView>
@@ -10,10 +11,12 @@
 #include <QLabel>
 #include <QMediaPlayer>
 #include <QMimeDatabase>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStackedWidget>
+#include <QStringConverter>
 #include <QTemporaryFile>
 #include <QToolButton>
 #include <QUrl>
@@ -80,6 +83,12 @@ MediaPreview::MediaPreview(QWidget* parent) : QWidget(parent) {
     mediaLayout->addLayout(mediaTools);
     body_->addWidget(mediaPage);
 
+    document_ = new QPlainTextEdit;
+    document_->setObjectName(QStringLiteral("attachmentTextPreview"));
+    document_->setAccessibleName(tr("Text attachment"));
+    document_->setReadOnly(true);
+    body_->addWidget(document_);
+
     player_ = new QMediaPlayer(this);
     audio_ = new QAudioOutput(this);
     player_->setVideoOutput(video_);
@@ -131,13 +140,25 @@ bool MediaPreview::openFile(const QString& path) {
         player_->setSource(QUrl::fromLocalFile(path));
         return true;
     }
+    if (type.startsWith(QLatin1String("text/"))) {
+        constexpr qint64 maxTextBytes = 512 * 1024;
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly) || file.size() > maxTextBytes) return false;
+        const auto bytes = file.read(maxTextBytes + 1);
+        QStringDecoder decoder(QStringDecoder::Utf8);
+        const QString text = decoder(bytes);
+        if (bytes.size() > maxTextBytes || decoder.hasError() || text.contains(QChar::Null)) return false;
+        document_->setPlainText(text);
+        body_->setCurrentWidget(document_);
+        return true;
+    }
     return false;
 }
 
-bool MediaPreview::isMediaName(const QString& name) {
+bool MediaPreview::canPreviewName(const QString& name) {
     const auto mime = QMimeDatabase().mimeTypeForFile(name, QMimeDatabase::MatchExtension).name();
     return mime.startsWith(QLatin1String("image/")) || mime.startsWith(QLatin1String("audio/")) ||
-           mime.startsWith(QLatin1String("video/"));
+           mime.startsWith(QLatin1String("video/")) || mime.startsWith(QLatin1String("text/"));
 }
 
 void MediaPreview::fitImage() {
@@ -164,6 +185,7 @@ void MediaPreview::reset() {
     player_->setSource({});
     delete temporary_;
     temporary_ = nullptr;
+    document_->clear();
     status_->clear();
     scene_->clear();
 }
