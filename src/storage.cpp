@@ -112,7 +112,7 @@ Storage::Storage(const char* path) {
         std::int64_t schema = 0;
         {
             Statement version(db, "PRAGMA user_version");
-            if (!version.next() || version.integer(0) < 0 || version.integer(0) > 6) {
+            if (!version.next() || version.integer(0) < 0 || version.integer(0) > 7) {
                 throw StorageError("Unsupported database schema");
             }
             schema = version.integer(0);
@@ -201,6 +201,14 @@ CREATE TABLE poll_votes (
     PRIMARY KEY (message, voter)
 ) WITHOUT ROWID;
 PRAGMA user_version=6;
+COMMIT;
+)SQL");
+        }
+        if (schema < 7) {
+            execute(db, R"SQL(
+BEGIN;
+CREATE INDEX messages_conversation_date ON messages(sender, recipient, sent_at, id);
+PRAGMA user_version=7;
 COMMIT;
 )SQL");
         }
@@ -355,6 +363,25 @@ ORDER BY id
     while (query.next()) {
         result.push_back(extractMessage(query));
     }
+    return result;
+}
+
+std::vector<Message> Storage::historyDay(std::string_view user, std::string_view peer,
+                                         std::int64_t start, std::int64_t end) const {
+    Statement query(db, R"SQL(
+SELECT id, sender, recipient, body, reply_to, status, deleted, pinned, sender_reaction, recipient_reaction, forwarded_from, sent_at, expires_at, poll_options
+FROM messages
+WHERE ((sender=?1 AND recipient=?2) OR (sender=?2 AND recipient=?1))
+  AND sent_at >= ?3 AND sent_at < ?4 AND deleted=0
+ORDER BY sent_at, id LIMIT ?5
+)SQL");
+    query.bind(1, user);
+    query.bind(2, peer);
+    query.bind(3, start);
+    query.bind(4, end);
+    query.bind(5, protocol::historyPageSize);
+    std::vector<Message> result;
+    while (query.next()) result.push_back(extractMessage(query));
     return result;
 }
 

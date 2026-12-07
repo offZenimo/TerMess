@@ -18,6 +18,7 @@ struct FileUpload {
     std::vector<int> recipients;
     std::chrono::steady_clock::time_point deadline;
     std::string target{};
+    std::uint64_t group = 0;
 };
 
 struct Client {
@@ -42,6 +43,7 @@ struct Client {
     bool disconnected = false;
     bool fileSupport = false;
     bool extendedFiles = false;
+    bool fileBatches = false;
     bool chatActions = false;
     bool chatActions2 = false;
     bool chatActions3 = false;
@@ -95,9 +97,9 @@ private:
     void voteInPoll(Client& client, std::string_view args);
     void queuePoll(Client& client, const Message& message) const;
     void profile(Client& client, std::string_view command, std::string_view args);
-    void history(Client& client, std::string_view peer);
+    void history(Client& client, std::string_view args, bool byDay);
     void handleFile(Client& client, std::string_view args);
-    void beginFile(Client& client, std::string_view args);
+    void beginFile(Client& client, std::string_view args, bool grouped);
     bool relayFile(const FileUpload& upload, std::string_view frame);
     void releaseFile(Client& sender, bool cancelled);
     void announceFileMessage(Client& sender, const FileUpload& upload);

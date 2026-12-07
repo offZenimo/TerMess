@@ -665,10 +665,10 @@ void Chat::announceFileMessage(Client& sender, const FileUpload& upload) {
     const auto notify = [&](Client& peer) {
         if (!peer.active() || !peer.chatActions3) return;
         if (message.id == 0) message.id = nextGuestId--;
-        if (peer.queue("FILE_MESSAGE " + std::to_string(upload.id) + " " + std::to_string(message.id) +
-            " " + std::to_string(message.sentAt)) && !upload.room.empty()) {
-            message.roomAudience.insert(peer.name);
-        }
+        auto event = "FILE_MESSAGE " + std::to_string(upload.id) + " " + std::to_string(message.id) +
+            " " + std::to_string(message.sentAt);
+        if (upload.group && peer.fileBatches) event += " " + std::to_string(upload.group);
+        if (peer.queue(event) && !upload.room.empty()) message.roomAudience.insert(peer.name);
         queueExpiry(peer, message);
     };
     notify(sender);
@@ -906,16 +906,26 @@ void Chat::profile(Client& client, std::string_view command, std::string_view ar
     client.queue("OK SETPROFILE");
 }
 
-void Chat::history(Client& client, std::string_view peer) {
+void Chat::history(Client& client, std::string_view args, bool byDay) {
     if (!client.authenticated) {
         client.queue("ERR AUTH_REQUIRED");
         return;
     }
-    if (!protocol::isValidName(peer)) {
+    const auto [peer, range] = split(args);
+    const auto [from, to] = split(range);
+    std::int64_t start = 0;
+    std::int64_t end = 0;
+    constexpr std::int64_t endOfYear9999 = 253402300800;
+    if (!protocol::isValidName(peer) || (!byDay && peer != args) ||
+        (byDay && (!options::parseInteger(from, start, std::int64_t{1}, endOfYear9999) ||
+                   !options::parseInteger(to, end, std::int64_t{1}, endOfYear9999) ||
+                   end <= start || end - start > 26 * 3600))) {
         client.queue("ERR USAGE_HISTORY");
         return;
     }
-    for (const auto& message : storage->history(client.name, peer, client.chatActions)) {
+    const auto records = byDay ? storage->historyDay(client.name, peer, start, end) :
+                                 storage->history(client.name, peer, client.chatActions);
+    for (const auto& message : records) {
         client.queue("HISTORY " + std::to_string(message.id) + " " + message.sender + " " + message.recipient +
                      " " + std::to_string(message.replyTo) + " " + statusName(message.status) +
                      (message.deleted ? " DELETED" : " BODY " + message.body));
@@ -923,7 +933,7 @@ void Chat::history(Client& client, std::string_view peer) {
         queueDetails(client, message);
         queuePoll(client, message);
     }
-    client.queue("OK HISTORY");
+    client.queue(byDay ? "OK HISTORY_DAY" : "OK HISTORY");
 }
 
 void Chat::handle(Client& client, std::string_view line) {
@@ -957,6 +967,9 @@ void Chat::handle(Client& client, std::string_view line) {
             forwardMessage(client, args);
         } else if (command == "PIN" || command == "UNPIN" || command == "REACT") {
             updateMessageDetails(client, command, args);
+        } else if (line == "CAPS FILE_BATCH") {
+            client.fileBatches = client.fileSupport && client.chatActions3;
+            client.queue(client.fileBatches ? "OK CAPS FILE_BATCH" : "ERR UNKNOWN_COMMAND");
         } else if (command == "FILE") {
             handleFile(client, args);
         } else if (command == "SEND" || command == "SEND2" || command == "REPLY" || command == "SEND_TTL") {
@@ -992,8 +1005,8 @@ void Chat::handle(Client& client, std::string_view line) {
             voteInPoll(client, args);
         } else if (command == "PROFILE" || command == "SETPROFILE") {
             profile(client, command, args);
-        } else if (command == "HISTORY") {
-            history(client, args);
+        } else if (command == "HISTORY" || (client.chatActions3 && command == "HISTORY_DAY")) {
+            history(client, args, command == "HISTORY_DAY");
         } else {
             client.queue("ERR UNKNOWN_COMMAND");
         }

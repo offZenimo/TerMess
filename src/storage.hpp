@@ -62,6 +62,8 @@ public:
     Message findMessage(std::int64_t id) const;
     void update(const Message& message);
     std::vector<Message> history(std::string_view user, std::string_view peer, bool includePins) const;
+    std::vector<Message> historyDay(std::string_view user, std::string_view peer,
+                                    std::int64_t start, std::int64_t end) const;
     std::vector<Message> expiredMessages(std::int64_t now) const;
     std::int64_t nextExpiry() const;
     int timer(std::string_view conversation) const;

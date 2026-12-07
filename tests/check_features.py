@@ -64,6 +64,43 @@ class Peer:
 
 
 class FeatureTest(unittest.TestCase):
+    def test_history_day_reads_older_messages_only_for_participants(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as temp:
+            database = pathlib.Path(temp) / "old-history.sqlite"
+            with serve(port, HOST, 16, database), ExitStack() as stack:
+                for name in ("alice", "bob", "eve"):
+                    peer = Peer(stack, port)
+                    self.assertEqual(peer.exchange(f"AUTH {name} " + name[0] * 64), "OK NAME")
+            start = 1_780_358_400
+            end = start + 86400
+            with sqlite3.connect(database) as db:
+                db.executemany("INSERT INTO messages(sender,recipient,body,sent_at,deleted) VALUES(?,?,?,?,?)", [
+                    ("alice", "bob", "unknown date", 0, 0),
+                    ("alice", "bob", "previous day", start - 1, 0),
+                    ("bob", "alice", "first of target day", start, 0),
+                    ("alice", "bob", "", start + 1, 1),
+                    ("eve", "bob", "separate conversation", start + 2, 0),
+                    ("alice", "bob", "next day", end, 0),
+                ] + [("alice", "bob", f"recent {i}", end + i + 1, 0) for i in range(25)])
+            with serve(port, HOST, 16, database), ExitStack() as stack:
+                alice, eve = Peer(stack, port), Peer(stack, port)
+                for peer, name in [(alice, "alice"), (eve, "eve")]:
+                    self.assertEqual(peer.exchange(f"AUTH {name} " + name[0] * 64), "OK NAME")
+                    self.assertEqual(peer.exchange("CAPS CHAT_ACTIONS3"), "OK CAPS CHAT_ACTIONS3")
+                alice.send("HISTORY bob")
+                lines = []
+                while (line := alice.line()) != "OK HISTORY":
+                    lines.append(line)
+                self.assertFalse(any("first of target day" in line for line in lines))
+                self.assertEqual(alice.exchange(f"HISTORY_DAY bob {start} {end}"),
+                                 "HISTORY 3 bob alice 0 SENT BODY first of target day")
+                self.assertEqual(alice.line(), f"SENT_AT 3 {start}")
+                self.assertEqual(alice.line(), "OK HISTORY_DAY")
+                self.assertEqual(eve.exchange(f"HISTORY_DAY alice {start} {end}"), "OK HISTORY_DAY")
+                self.assertEqual(alice.exchange(f"HISTORY_DAY bob {end} {start}"), "ERR USAGE_HISTORY")
+                self.assertEqual(alice.exchange(f"HISTORY_DAY bob {start} {end + 10800}"), "ERR USAGE_HISTORY")
+
     def test_scheduled_message_and_poll_persist_or_expire_as_expected(self):
         port = free_port()
         with tempfile.TemporaryDirectory() as temp:
