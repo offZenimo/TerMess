@@ -9,6 +9,8 @@ namespace protocol {
 
 inline constexpr int defaultPort = 5555;
 inline constexpr std::size_t maxLineLength = 1024;
+inline constexpr std::size_t maxAvatarBase64Bytes = 24576;
+inline constexpr std::size_t avatarChunkBytes = 768;
 inline constexpr std::size_t maxNameLength = 24;
 inline constexpr std::size_t maxResponseLength = maxLineLength + 128;
 inline constexpr std::size_t maxFileBytes = 5 * 1024 * 1024;

@@ -112,7 +112,7 @@ Storage::Storage(const char* path) {
         std::int64_t schema = 0;
         {
             Statement version(db, "PRAGMA user_version");
-            if (!version.next() || version.integer(0) < 0 || version.integer(0) > 8) {
+            if (!version.next() || version.integer(0) < 0 || version.integer(0) > 9) {
                 throw StorageError("Unsupported database schema");
             }
             schema = version.integer(0);
@@ -220,6 +220,14 @@ PRAGMA user_version=8;
 COMMIT;
 )SQL");
         }
+        if (schema < 9) {
+            execute(db, R"SQL(
+BEGIN;
+ALTER TABLE accounts ADD COLUMN avatar_image TEXT NOT NULL DEFAULT '';
+PRAGMA user_version=9;
+COMMIT;
+)SQL");
+        }
     } catch (...) {
         sqlite3_close(db);
         close(lockFile);
@@ -254,9 +262,9 @@ bool Storage::authenticate(std::string_view username, std::string_view token) {
 }
 
 Profile Storage::profile(std::string_view username) const {
-    Statement query(db, "SELECT username, display_name, bio, avatar FROM accounts WHERE username=?");
+    Statement query(db, "SELECT username, display_name, bio, avatar, avatar_image FROM accounts WHERE username=?");
     query.bind(1, username);
-    return query.next() ? Profile{query.string(0), query.string(1), query.string(2), query.string(3)} : Profile{};
+    return query.next() ? Profile{query.string(0), query.string(1), query.string(2), query.string(3), query.string(4)} : Profile{};
 }
 
 std::vector<std::string> Storage::blockedUsers(std::string_view user) const {
@@ -285,11 +293,12 @@ void Storage::setBlocked(std::string_view owner, std::string_view peer, bool blo
 }
 
 void Storage::updateProfile(const Profile& profile) {
-    Statement query(db, "UPDATE accounts SET display_name=?, bio=?, avatar=? WHERE username=?");
+    Statement query(db, "UPDATE accounts SET display_name=?, bio=?, avatar=?, avatar_image=? WHERE username=?");
     query.bind(1, profile.displayName);
     query.bind(2, profile.bio);
     query.bind(3, profile.avatar);
-    query.bind(4, profile.username);
+    query.bind(4, profile.avatarImage);
+    query.bind(5, profile.username);
     query.next();
 }
 

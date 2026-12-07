@@ -110,7 +110,7 @@ bool startsWith(std::string_view name, std::string_view prefix) {
 
 }  // namespace
 
-Chat::Chat(std::vector<Client>& clients, Storage* storage, std::string_view roomToken)
+Chat::Chat(std::vector<Client>& clients, ChatStorage* storage, std::string_view roomToken)
     : clients(clients), storage(storage), roomToken(roomToken) {
     if (storage) nextExpiry = storage->nextExpiry();
 }
@@ -290,7 +290,7 @@ void Chat::storeMessage(const Message& message) {
     }
 }
 
-void Chat::forwardMessage(Client& client, std::string_view args) {
+void Chat::forwardMessage(Client& client, std::string_view args, bool room) {
     const auto [recipient, tail] = split(args);
     const auto [idText, mode] = split(tail);
     std::int64_t id = 0;
@@ -309,8 +309,9 @@ void Chat::forwardMessage(Client& client, std::string_view args) {
         return;
     }
     const std::string_view source = message.forwardedFrom.empty() ? message.sender : message.forwardedFrom;
-    sendPrivate(client, "SEND2", std::string(recipient) + " " + message.body,
-        mode == "anonymous" ? protocol::anonymousForward : source);
+    const auto author = mode == "anonymous" ? protocol::anonymousForward : source;
+    if (room) group(client, "POST_FORWARD", std::string(recipient) + " 0 " + message.body, {}, false, author);
+    else sendPrivate(client, "SEND2", std::string(recipient) + " " + message.body, author);
 }
 
 void Chat::updateMessageDetails(Client& client, std::string_view command, std::string_view args) {
@@ -483,10 +484,10 @@ void Chat::search(Client& client, std::string_view prefix) {
     client.queue("OK FIND");
 }
 
-void Chat::group(Client& client, std::string_view command, std::string_view args, std::string_view pollOptions, bool publicPoll) {
+void Chat::group(Client& client, std::string_view command, std::string_view args, std::string_view pollOptions, bool publicPoll, std::string_view forwardedFrom) {
     const auto [room, content] = split(args);
     const bool overrideTimer = command == "POST_TTL";
-    const bool modern = command == "POST2" || command == "POST_POLL" || overrideTimer;
+    const bool modern = command == "POST2" || command == "POST_POLL" || command == "POST_FORWARD" || overrideTimer;
     if (!protocol::isValidName(room) || (command != "POST" && !modern && room != args)) {
         client.queue("ERR INVALID_ROOM");
         return;
@@ -559,6 +560,7 @@ void Chat::group(Client& client, std::string_view command, std::string_view args
         Message message{0, client.name, "#" + std::string(room), std::string(body), replyTo};
         message.pollOptions = pollOptions;
         message.publicPoll = publicPoll;
+        message.forwardedFrom = forwardedFrom;
         message.sentAt = unixSeconds();
         if (seconds > 0) message.expiresAt = message.sentAt + seconds;
         const auto legacy = "ROOM " + std::string(room) + " " + client.name + " " + std::string(body);
@@ -574,6 +576,8 @@ void Chat::group(Client& client, std::string_view command, std::string_view args
                     }
                     if (peer.queue(event)) {
                         message.roomAudience.insert(peer.name);
+                        if (!message.forwardedFrom.empty()) peer.queue("ROOM_FORWARD " + std::to_string(message.id) +
+                            " " + message.forwardedFrom);
                         queueExpiry(peer, message);
                         queuePoll(peer, message);
                     }
@@ -897,18 +901,59 @@ void Chat::configureTimer(Client& client, std::string_view args) {
     }
     client.queue("OK CHAT_TTL");
 }
+void Chat::profileImage(Client& client, std::string_view args) {
+    if (!client.authenticated || !storage) {
+        client.queue("ERR AUTH_REQUIRED");
+        return;
+    }
+    const auto [operation, chunk] = split(args);
+    if (operation == "BEGIN" && chunk.empty()) {
+        client.avatarDraft.emplace();
+    } else if (operation == "CHUNK" && client.avatarDraft && !chunk.empty() && chunk.size() <= protocol::avatarChunkBytes &&
+               client.avatarDraft->size() + chunk.size() <= protocol::maxAvatarBase64Bytes &&
+               chunk.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=") ==
+                   std::string_view::npos) {
+        client.avatarDraft->append(chunk);
+    } else if (operation == "END" && client.avatarDraft && chunk.empty()) {
+        auto image = std::move(*client.avatarDraft);
+        client.avatarDraft.reset();
+        const auto padding = image.find('=');
+        if (image.size() < 8 || image.substr(0, 4) != "/9j/" || image.size() % 4 != 0 ||
+            (padding != std::string::npos && (image.size() - padding > 2 ||
+                image.find_first_not_of('=', padding) != std::string::npos))) {
+            client.queue("ERR INVALID_PROFILE");
+            return;
+        }
+        auto record = storage->profile(client.name);
+        record.avatar.clear();
+        record.avatarImage = std::move(image);
+        storage->updateProfile(record);
+    } else {
+        client.avatarDraft.reset();
+        client.queue("ERR INVALID_PROFILE");
+        return;
+    }
+    client.queue("OK SETPROFILE");
+}
+
 void Chat::profile(Client& client, std::string_view command, std::string_view args) {
     if (storage == nullptr) {
         client.queue("ERR AUTH_UNAVAILABLE");
         return;
     }
-    if (command == "PROFILE") {
+    if (command == "PROFILE" || command == "PROFILE2") {
         const auto record = storage->profile(args.empty() ? std::string_view(client.name) : args);
         if (record.username.empty()) {
             client.queue("ERR USER_NOT_FOUND");
             return;
         }
         client.queue("PROFILE " + record.username + "\t" + record.displayName + "\t" + record.bio + "\t" + record.avatar);
+        if (command == "PROFILE2") {
+            for (std::size_t offset = 0; offset < record.avatarImage.size(); offset += protocol::avatarChunkBytes) {
+                if (!client.queue("PROFILE_IMAGE " + record.avatarImage.substr(offset, protocol::avatarChunkBytes))) return;
+            }
+            client.queue("OK PROFILE2");
+        }
         return;
     }
     if (!client.authenticated) {
@@ -928,6 +973,7 @@ void Chat::profile(Client& client, std::string_view command, std::string_view ar
     } else if (field == "avatar" && (value.empty() || (value.substr(0, 8) == "https://" && value.size() > 8 &&
                                                       value.find(' ') == std::string_view::npos))) {
         record.avatar = value;
+        record.avatarImage.clear();
     } else {
         client.queue("ERR INVALID_PROFILE");
         return;
@@ -1004,6 +1050,8 @@ void Chat::handle(Client& client, std::string_view line) {
             client.queue("OK CAPS FILES2");
         } else if (command == "FORWARD") {
             forwardMessage(client, args);
+        } else if (command == "FORWARD_ROOM" && client.chatActions3) {
+            forwardMessage(client, args, true);
         } else if (command == "PIN" || command == "UNPIN" || command == "REACT") {
             updateMessageDetails(client, command, args);
         } else if (line == "CAPS FILE_BATCH") {
@@ -1044,7 +1092,9 @@ void Chat::handle(Client& client, std::string_view line) {
             voteInPoll(client, args);
         } else if (client.chatActions3 && command == "POLL_VOTERS") {
             listPollVoters(client, args);
-        } else if (command == "PROFILE" || command == "SETPROFILE") {
+        } else if (command == "SETPROFILE_IMAGE") {
+            profileImage(client, args);
+        } else if (command == "PROFILE" || command == "PROFILE2" || command == "SETPROFILE") {
             profile(client, command, args);
         } else if (command == "HISTORY" || (client.chatActions3 && command == "HISTORY_DAY")) {
             history(client, args, command == "HISTORY_DAY");
