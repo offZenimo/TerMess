@@ -260,8 +260,16 @@ void ChatWindow::loadAvatar(const QString& nickname) {
     });
 }
 
+void ChatWindow::updateOwnProfileLabel() {
+    const auto name = displayName(self_);
+    const auto width = ownProfile_->width() - ownProfile_->iconSize().width() - 16;
+    ownProfile_->setText(ownProfile_->fontMetrics().elidedText(name, Qt::ElideRight, qMax(0, width)));
+    ownProfile_->setAccessibleName(tr("My profile") + QStringLiteral(" · ") + name);
+    ownProfile_->setToolTip(name);
+}
+
 void ChatWindow::updateProfileWidgets() {
-    ownProfile_->setText(displayName(self_));
+    updateOwnProfileLabel();
     ownProfile_->setIcon(QIcon(conversationAvatar(displayName(self_), 40, devicePixelRatioF(), avatarPhoto(self_))));
     for (auto& chat : chats_) updateEntry(chat);
     filterChats();
