@@ -110,7 +110,8 @@ bool startsWith(std::string_view name, std::string_view prefix) {
 
 }  // namespace
 
-Chat::Chat(std::vector<Client>& clients, Storage* storage) : clients(clients), storage(storage) {
+Chat::Chat(std::vector<Client>& clients, Storage* storage, std::string_view roomToken)
+    : clients(clients), storage(storage), roomToken(roomToken) {
     if (storage) nextExpiry = storage->nextExpiry();
 }
 
@@ -172,7 +173,7 @@ void Chat::registerClient(Client& client, std::string_view command, std::string_
 }
 
 void Chat::sendPrivate(Client& client, std::string_view command, std::string_view args,
-                       std::string_view forwardedFrom, std::string_view pollOptions) {
+                       std::string_view forwardedFrom, std::string_view pollOptions, bool publicPoll) {
     auto [recipient, body] = split(args);
     std::int64_t replyTo = 0;
     int seconds = -1;
@@ -241,6 +242,7 @@ void Chat::sendPrivate(Client& client, std::string_view command, std::string_vie
     Message message{0, client.name, std::string(recipient), std::string(body), replyTo};
     message.forwardedFrom = forwardedFrom;
     message.pollOptions = pollOptions;
+    message.publicPoll = publicPoll;
     message.sentAt = unixSeconds();
     if (seconds > 0) message.expiresAt = message.sentAt + seconds;
     if (durable) {
@@ -481,7 +483,7 @@ void Chat::search(Client& client, std::string_view prefix) {
     client.queue("OK FIND");
 }
 
-void Chat::group(Client& client, std::string_view command, std::string_view args, std::string_view pollOptions) {
+void Chat::group(Client& client, std::string_view command, std::string_view args, std::string_view pollOptions, bool publicPoll) {
     const auto [room, content] = split(args);
     const bool overrideTimer = command == "POST_TTL";
     const bool modern = command == "POST2" || command == "POST_POLL" || overrideTimer;
@@ -556,6 +558,7 @@ void Chat::group(Client& client, std::string_view command, std::string_view args
         }
         Message message{0, client.name, "#" + std::string(room), std::string(body), replyTo};
         message.pollOptions = pollOptions;
+        message.publicPoll = publicPoll;
         message.sentAt = unixSeconds();
         if (seconds > 0) message.expiresAt = message.sentAt + seconds;
         const auto legacy = "ROOM " + std::string(room) + " " + client.name + " " + std::string(body);
@@ -742,7 +745,9 @@ void Chat::createPoll(Client& client, std::string_view args) {
     const auto [kind, rest] = split(args);
     const auto [target, definition] = split(rest);
     const auto separator = definition.find('|');
-    if ((kind != "ROOM" && kind != "USER") || !protocol::isValidName(target) ||
+    const bool room = kind == "ROOM" || kind == "ROOM_PUBLIC";
+    const bool publicPoll = kind == "ROOM_PUBLIC" || kind == "USER_PUBLIC";
+    if ((!room && kind != "USER" && kind != "USER_PUBLIC") || !protocol::isValidName(target) ||
         separator == std::string_view::npos || separator > 200 || definition.size() > 720 ||
         !cleanText(definition) || !hasContent(definition.substr(0, separator))) {
         client.queue("ERR INVALID_POLL");
@@ -766,8 +771,8 @@ void Chat::createPoll(Client& client, std::string_view args) {
         client.queue("ERR INVALID_POLL");
         return;
     }
-    if (kind == "ROOM") group(client, "POST_POLL", std::string(target) + " 0 " + std::string(question), choices);
-    else sendPrivate(client, "SEND2", std::string(target) + " " + std::string(question), {}, choices);
+    if (room) group(client, "POST_POLL", std::string(target) + " 0 " + std::string(question), choices, publicPoll);
+    else sendPrivate(client, "SEND2", std::string(target) + " " + std::string(question), {}, choices, publicPoll);
 }
 
 void Chat::voteInPoll(Client& client, std::string_view args) {
@@ -802,6 +807,30 @@ void Chat::voteInPoll(Client& client, std::string_view args) {
     client.queue("OK VOTE " + std::to_string(id));
 }
 
+void Chat::listPollVoters(Client& client, std::string_view args) {
+    std::int64_t id = 0;
+    const auto [identifier, option] = split(args);
+    int choice = -1;
+    if (!parseId(identifier, id) || !options::parseInteger(option, choice, 0, 5)) {
+        client.queue("ERR INVALID_POLL");
+        return;
+    }
+    const auto message = findMessage(client, id);
+    const auto permitted = roomMessage(message) ? canAccessRoomMessage(client, message) :
+        (message.sender == client.name || message.recipient == client.name);
+    if (!permitted || message.deleted || message.pollOptions.empty() || !message.publicPoll ||
+        choice > std::count(message.pollOptions.begin(), message.pollOptions.end(), '|')) {
+        client.queue("ERR INVALID_POLL");
+        return;
+    }
+    const auto votes = message.id > 0 ? storage->pollVotes(id) : message.liveVotes;
+    const auto prefix = "POLL_VOTER " + std::string(identifier) + " ";
+    for (const auto& vote : votes) {
+        if (vote.second == choice && !client.queue(prefix + vote.first)) return;
+    }
+    client.queue("OK POLL_VOTERS " + std::string(identifier));
+}
+
 void Chat::queuePoll(Client& client, const Message& message) const {
     if (!client.chatActions3 || message.deleted || message.pollOptions.empty()) return;
     const auto votes = message.id > 0 ? storage->pollVotes(message.id) : message.liveVotes;
@@ -815,6 +844,7 @@ void Chat::queuePoll(Client& client, const Message& message) const {
         event += " " + std::to_string(totals.at(i));
     }
     client.queue(event + " |" + message.pollOptions);
+    if (message.publicPoll) client.queue("POLL_PUBLIC " + std::to_string(message.id));
 }
 
 int Chat::timerSeconds(const Client& client, std::string_view target, bool room) const {
@@ -942,6 +972,15 @@ void Chat::handle(Client& client, std::string_view line) {
         if (line == "QUIT") {
             client.queue("BYE");
             client.closeAfterWrite = true;
+        } else if (client.name.empty() && !roomToken.empty()) {
+            const auto [token, nickname] = split(args);
+            if (command != "INVITE" || token.size() != roomToken.size() ||
+                CRYPTO_memcmp(token.data(), roomToken.data(), token.size()) != 0) {
+                client.queue("ERR INVITE_REQUIRED");
+                client.closeAfterWrite = true;
+            } else {
+                registerClient(client, "NAME", nickname);
+            }
         } else if (command == "AUTH" || (command == "NAME" && line != "NAME")) {
             registerClient(client, command, args);
         } else if (client.name.empty()) {
@@ -1003,6 +1042,8 @@ void Chat::handle(Client& client, std::string_view line) {
             createPoll(client, args);
         } else if (client.chatActions3 && command == "VOTE") {
             voteInPoll(client, args);
+        } else if (client.chatActions3 && command == "POLL_VOTERS") {
+            listPollVoters(client, args);
         } else if (command == "PROFILE" || command == "SETPROFILE") {
             profile(client, command, args);
         } else if (command == "HISTORY" || (client.chatActions3 && command == "HISTORY_DAY")) {

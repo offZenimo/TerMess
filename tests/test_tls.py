@@ -24,9 +24,11 @@ class TlsTest(unittest.TestCase):
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         return cert, key
 
-    def start(self, cert, key):
+    def start(self, cert, key, room_token=None):
         self.port = free_port()
         env = dict(os.environ, TERMESS_TLS_CERT=str(cert), TERMESS_TLS_KEY=str(key))
+        if room_token is not None:
+            env["TERMESS_ROOM_TOKEN"] = room_token
         server = subprocess.Popen([BIN / "termess-server", str(self.port)],
                                   env=env, stdout=subprocess.PIPE)
         self.addCleanup(server.stdout.close)
@@ -64,6 +66,22 @@ class TlsTest(unittest.TestCase):
                 reply = b""
             self.assertNotIn(b"OK NAME", reply)
         self.assertEqual(self.client(cert).returncode, 0)
+
+    def test_room_requires_invitation_over_tls(self):
+        token = "a" * 48
+        cert, key = self.certificate("room", HOST)
+        self.start(cert, key, room_token=token)
+        ctx = ssl.create_default_context(cafile=str(cert))
+
+        def exchange(frame):
+            with socket.create_connection((HOST, self.port), timeout=TIMEOUT) as raw:
+                with ctx.wrap_socket(raw, server_hostname=HOST) as peer, peer.makefile("rb") as stream:
+                    peer.sendall(frame)
+                    return stream.readline()
+
+        self.assertEqual(exchange(b"NAME alice\n"), b"ERR INVITE_REQUIRED\n")
+        self.assertEqual(exchange(b"INVITE " + b"b" * 48 + b" alice\n"), b"ERR INVITE_REQUIRED\n")
+        self.assertEqual(exchange(f"INVITE {token} alice\n".encode()), b"OK NAME\n")
 
     def test_ip_mismatch(self):
         cert, key = self.certificate("wrong-ip", "192.0.2.1")
