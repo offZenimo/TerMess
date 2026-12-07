@@ -140,6 +140,7 @@ private:
     bool requestProfile(const QString& nickname, const QString& action = {});
     bool sendProfileUpdate();
     void updateProfileWidgets();
+    void updateOwnProfileLabel();
     void loadAvatar(const QString& nickname);
     QString displayName(const QString& nickname) const;
     QPixmap avatarPhoto(const QString& nickname) const;
@@ -293,7 +294,7 @@ private:
     QLabel* accountLabel_;
     QSplitter* splitter_;
     QWidget* sidebarPanel_;
-    QWidget* conversationPanel_;
+    QWidget* conversationPanel_ = nullptr;
     QWidget* chatHeader_;
     QWidget* emptyChat_;
     QPushButton* emptyNewChat_;
@@ -321,7 +322,7 @@ private:
     QPushButton* unreadReactionsButton_;
     QLabel* chatTitle_;
     QLabel* chatAvatar_;
-    QPushButton* ownProfile_;
+    QPushButton* ownProfile_ = nullptr;
     QPushButton* sidebarSettings_;
     QWidget* chatActivity_;
     QWidget* workspaceToolbar_;

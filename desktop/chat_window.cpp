@@ -224,7 +224,7 @@ ChatWindow::ChatWindow() : localRoom_(new LocalRoom(this)) {
         setSidebarVisible(true);
         toggleChats_->show();
         workspaceToolbar_->setVisible(compact_);
-        ownProfile_->setText(self_);
+        updateOwnProfileLabel();
         ownProfile_->setIcon(QIcon(conversationAvatar(self_, 40, devicePixelRatioF())));
         const auto accountLabel = account_ ? tr("Account: %1") : tr("Guest: %1");
         accountLabel_->setText(accountLabel.arg(self_));
@@ -436,6 +436,7 @@ QWidget* ChatWindow::buildChats() {
     ownProfile_->setToolTip(tr("My profile"));
     ownProfile_->setIconSize(QSize(40, 40));
     ownProfile_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    ownProfile_->installEventFilter(this);
     sidebarFooter->addWidget(ownProfile_, 1);
     connect(ownProfile_, &QPushButton::clicked, this, [this] { showProfile(self_); });
     sidebarSettings_ = new QPushButton(tr("Settings"));
@@ -1298,6 +1299,8 @@ void ChatWindow::closeActiveChat() {
 }
 
 bool ChatWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == ownProfile_ && signedIn_ && (event->type() == QEvent::Resize || event->type() == QEvent::FontChange))
+        updateOwnProfileLabel();
     if (watched == conversationPanel_ && event->type() == QEvent::Resize) positionOverlays();
     if (transcript_ && watched == transcript_->viewport() &&
         (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {

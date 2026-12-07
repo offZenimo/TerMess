@@ -528,7 +528,7 @@ void DesktopTest::chatsWithExistingServer() {
     sendMessage(bob, reply);
     auto* alicesTranscript = widget<QTextBrowser>(alice, "transcript");
     QTRY_VERIFY(alicesTranscript->toPlainText().contains(reply));
-    QVERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("Reply to alice:")));
+    QVERIFY(alicesTranscript->toPlainText().contains(QStringLiteral("Reply to %1:").arg(displayName)));
     QVERIFY(alicesTranscript->toHtml().contains(QStringLiteral("termess-reply:1")));
     QTRY_VERIFY(!widget<QPushButton>(bob, "replyPreview")->isVisible());
     QTRY_VERIFY(widget<QPushButton>(bob, "newChat")->isEnabled());

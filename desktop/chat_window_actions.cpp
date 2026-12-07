@@ -1242,7 +1242,7 @@ QString ChatWindow::replySummary(qint64 id) const {
             [id](const Message& message) { return message.id == id; });
         if (found != chat->messages.cend() && !found->deleted) {
             const auto text = found->attachmentCaption.isEmpty() ? found->body : found->attachmentCaption;
-            return tr("Reply to %1: %2").arg(found->sender, messagePreview(text));
+            return tr("Reply to %1: %2").arg(displayName(found->sender), messagePreview(text));
         }
     }
     return tr("Original message unavailable");
