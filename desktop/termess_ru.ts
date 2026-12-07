@@ -204,6 +204,10 @@
             <translation>&amp;Вид</translation>
         </message>
         <message>
+            <source>Bluetooth chat…</source>
+            <translation>Bluetooth-чат…</translation>
+        </message>
+        <message>
             <source>Chat list</source>
             <translation>Список чатов</translation>
         </message>
@@ -698,4 +702,143 @@
         <translation>Сервер отклонил вложение.</translation>
     </message>
 </context>
+    <context>
+        <name>BluetoothDialog</name>
+        <message>
+            <source>Bluetooth chat</source>
+            <translation>Bluetooth-чат</translation>
+        </message>
+        <message>
+            <source>Your nickname</source>
+            <translation>Ваш ник</translation>
+        </message>
+        <message>
+            <source>Peer Bluetooth address</source>
+            <translation>Bluetooth-адрес собеседника</translation>
+        </message>
+        <message>
+            <source>Nearby users</source>
+            <translation>Пользователи поблизости</translation>
+        </message>
+        <message>
+            <source>Find nearby</source>
+            <translation>Найти поблизости</translation>
+        </message>
+        <message>
+            <source>Become visible</source>
+            <translation>Включить видимость</translation>
+        </message>
+        <message>
+            <source>Listen for requests</source>
+            <translation>Ожидать запрос</translation>
+        </message>
+        <message>
+            <source>Connect</source>
+            <translation>Подключиться</translation>
+        </message>
+        <message>
+            <source>Disconnect</source>
+            <translation>Отключиться</translation>
+        </message>
+        <message>
+            <source>Bluetooth · Disconnected</source>
+            <translation>Bluetooth · Отключено</translation>
+        </message>
+        <message>
+            <source>Accept</source>
+            <translation>Принять</translation>
+        </message>
+        <message>
+            <source>Reject</source>
+            <translation>Отклонить</translation>
+        </message>
+        <message>
+            <source>Write a message</source>
+            <translation>Написать сообщение</translation>
+        </message>
+        <message>
+            <source>Send</source>
+            <translation>Отправить</translation>
+        </message>
+        <message>
+            <source>Could not start the Bluetooth helper.</source>
+            <translation>Не удалось запустить модуль Bluetooth.</translation>
+        </message>
+        <message>
+            <source>Could not send to the Bluetooth helper.</source>
+            <translation>Не удалось передать данные модулю Bluetooth.</translation>
+        </message>
+        <message>
+            <source>Bluetooth connection failed.</source>
+            <translation>Не удалось подключиться по Bluetooth.</translation>
+        </message>
+        <message>
+            <source>No visible TerMess users found.</source>
+            <translation>Видимых пользователей TerMess нет.</translation>
+        </message>
+        <message>
+            <source>Bluetooth search failed.</source>
+            <translation>Ошибка поиска по Bluetooth.</translation>
+        </message>
+        <message>
+            <source>Search timed out. Results may be incomplete.</source>
+            <translation>Время поиска истекло. Результаты могут быть неполными.</translation>
+        </message>
+        <message>
+            <source>Could not enable Bluetooth visibility.</source>
+            <translation>Не удалось включить видимость Bluetooth.</translation>
+        </message>
+        <message>
+            <source>Visibility is off.</source>
+            <translation>Видимость отключена.</translation>
+        </message>
+        <message>
+            <source>Waiting for the peer nickname…</source>
+            <translation>Ожидание ника собеседника…</translation>
+        </message>
+        <message>
+            <source>Starting Bluetooth…</source>
+            <translation>Запуск Bluetooth…</translation>
+        </message>
+        <message>
+            <source>Listening for a Bluetooth request…</source>
+            <translation>Ожидание запроса Bluetooth…</translation>
+        </message>
+        <message>
+            <source>Incoming request from %1</source>
+            <translation>Входящий запрос от %1</translation>
+        </message>
+        <message>
+            <source>Bluetooth · Connected to %1</source>
+            <translation>Bluetooth · Подключено к %1</translation>
+        </message>
+        <message>
+            <source>Waiting for approval…</source>
+            <translation>Ожидание подтверждения…</translation>
+        </message>
+        <message>
+            <source>%1 (%2)</source>
+            <translation>%1 (%2)</translation>
+        </message>
+        <message>
+            <source>Visible as %1</source>
+            <translation>Видимость включена для %1</translation>
+        </message>
+        <message>
+            <source>Restart search</source>
+            <translation>Начать поиск заново</translation>
+        </message>
+        <message>
+            <source>Turn visibility off</source>
+            <translation>Выключить видимость</translation>
+        </message>
+        <message>
+            <source>Use a single line of up to 512 UTF-8 bytes.</source>
+            <translation>Введите одну строку длиной до 512 байт в UTF-8.</translation>
+        </message>
+        <message>
+            <source>You: %1</source>
+            <translation>Вы: %1</translation>
+        </message>
+    </context>
 </TS>

@@ -33,5 +33,21 @@ int main() {
     if (!exchanged || transcript.str() != "bob: hello\nalice: reply\n") return 8;
     if (guest.input("/quit") != Result::closed) return 9;
     if (host.receive(std::string(bluetooth::messageLimit + 1, 'x')) != Result::error) return 10;
+
+    fromHost.clear();
+    fromGuest.clear();
+    Conversation desktop("alice", true, hostSend, true);
+    Conversation lite("bob", false, guestSend);
+    if (desktop.input("/accept") != Result::running || lite.receive(fromHost.front() + "\n") != Result::running)
+        return 11;
+    transcript.str({});
+    previous = std::cout.rdbuf(transcript.rdbuf());
+    const auto text = std::string(u8"Проверка 👋");
+    const bool interop = desktop.receive(fromGuest.front() + "\n") == Result::running &&
+        desktop.input("/say /quit") == Result::running && fromHost.back() == "/quit" &&
+        lite.receive(fromHost.back() + "\n") == Result::running &&
+        lite.input(text) == Result::running && desktop.receive(fromGuest.back() + "\n") == Result::running;
+    std::cout.rdbuf(previous);
+    if (!interop || transcript.str() != "READY bob\nalice: /quit\nMESSAGE " + text + "\n") return 12;
     return 0;
 }

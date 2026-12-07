@@ -3,6 +3,10 @@
 #include "appearance.hpp"
 #include "protocol.hpp"
 
+#ifdef TERMESS_DESKTOP_BLUETOOTH
+#include "bluetooth_dialog.hpp"
+#endif
+
 #include <QActionGroup>
 #include <QApplication>
 #include <QDesktopServices>
@@ -406,6 +410,17 @@ void ChatWindow::buildMenus() {
             sidebar_->setFocus();
         }
     });
+#ifdef TERMESS_DESKTOP_BLUETOOTH
+    chat->addAction(tr("Bluetooth chat…"), this, [this] {
+        auto* dialog = findChild<BluetoothDialog*>();
+        if (!dialog) {
+            dialog = new BluetoothDialog(signedIn_ ? self_ : nickname_->text(), this);
+        }
+        dialog->show();
+        dialog->raise();
+        dialog->activateWindow();
+    });
+#endif
     chat->addAction(tr("Message field"), QKeySequence(QStringLiteral("Ctrl+M")), this, [this] {
         if (signedIn_ && !activeChat_.isEmpty()) {
             composer_->setFocus();

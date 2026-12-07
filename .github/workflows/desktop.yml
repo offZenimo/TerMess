@@ -27,11 +27,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libssl-dev libgl-dev libsqlite3-dev
+          sudo apt-get install -y libssl-dev libgl-dev libsqlite3-dev libbluetooth-dev
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
           cache: true
+          modules: ${{ runner.os == 'macOS' && 'qtconnectivity' || '' }}
       - run: cmake -S . -B build-desktop -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build-desktop --config Release --parallel
       - name: Build existing server
@@ -40,9 +41,35 @@ jobs:
           make -j2 build/termess-server
           echo "TERMESS_TEST_SERVER=$PWD/build/termess-server" >> "$GITHUB_ENV"
       - run: ctest --test-dir build-desktop -C Release --output-on-failure
+      - name: Package Windows desktop and TM-Lite
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force desktop-package
+          Copy-Item build-desktop/Release/termess-desktop.exe,build-desktop/Release/termess-client.exe desktop-package/
+          windeployqt --release --no-translations desktop-package/termess-desktop.exe
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: termess-desktop-windows-x64
+          path: desktop-package/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
           name: termess-bluetooth-windows-x64
           path: build-desktop/Release/termess-client.exe
+          if-no-files-found: error
+      - name: Package macOS desktop
+        if: runner.os == 'macOS'
+        run: |
+          app=build-desktop/termess-desktop.app
+          nm "$app/Contents/MacOS/termess-desktop" | grep -F 'qt_static_plugin_QDarwinBluetoothPermissionPlugin'
+          macdeployqt "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" termess-desktop-macos.zip
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: termess-desktop-macos-${{ runner.arch }}
+          path: termess-desktop-macos.zip
           if-no-files-found: error

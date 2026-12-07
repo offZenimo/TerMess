@@ -1,3 +1,4 @@
+#include "bluetooth.hpp"
 #include "bluetooth_nearby.hpp"
 #include "bluetooth_conversation.hpp"
 
@@ -40,8 +41,8 @@ bool sendFrame(int fd, std::string line) {
     return true;
 }
 
-int chat(int fd, const std::string& name, bool host) {
-    Conversation conversation(name, host, [fd](const std::string& line) { return sendFrame(fd, line); });
+int chat(int fd, const std::string& name, bool host, bool control) {
+    Conversation conversation(name, host, [fd](const std::string& line) { return sendFrame(fd, line); }, control);
     std::string input;
     bool discard = false;
     for (;;) {
@@ -66,7 +67,7 @@ int chat(int fd, const std::string& name, bool host) {
             if (n < 0 && errno == EINTR) continue;
             if (n <= 0) return n < 0;
             if (c != '\n') {
-                if (input.size() == messageLimit || static_cast<unsigned char>(c) < 32 || c == 127)
+                if (input.size() == messageLimit + (control ? 5 : 0) || static_cast<unsigned char>(c) < 32 || c == 127)
                     discard = true;
                 if (!discard) input.push_back(c);
                 continue;
@@ -83,7 +84,7 @@ int chat(int fd, const std::string& name, bool host) {
 }
 } // namespace
 
-int bluetoothChat(const std::string& name, std::string_view target) {
+int bluetoothChat(const std::string& name, std::string_view target, bool control) {
     if (target == "scan") return nearby::scan();
     if (target == "visible") return nearby::advertise(name);
     sockaddr_rc address{};
@@ -103,27 +104,27 @@ int bluetoothChat(const std::string& name, std::string_view target) {
             close(fd);
             return 1;
         }
-        std::cout << "Waiting for a Bluetooth connection on channel 17." << std::endl;
+        std::cout << (control ? "LISTENING" : "Waiting for a Bluetooth connection on channel 17.") << std::endl;
         socklen_t len = sizeof(address);
         int incoming = accept(fd, addr, &len);
         close(fd);
         if (incoming < 0) { std::perror("Bluetooth accept"); return 1; }
         fd = incoming;
         auto& b = address.rc_bdaddr.b;
-        std::printf("Incoming Bluetooth request from %02X:%02X:%02X:%02X:%02X:%02X\n",
-                    b[5], b[4], b[3], b[2], b[1], b[0]);
+        std::printf("%s%02X:%02X:%02X:%02X:%02X:%02X\n",
+                    control ? "REQUEST " : "Incoming Bluetooth request from ", b[5], b[4], b[3], b[2], b[1], b[0]);
     } else if (connect(fd, addr, sizeof(address)) < 0) {
         std::perror("Bluetooth connect");
         close(fd);
         return 1;
     }
-    const int status = chat(fd, name, host);
+    const int status = chat(fd, name, host, control);
     close(fd);
     return status;
 }
 #else
 #include <iostream>
-int bluetoothChat(const std::string&, std::string_view) {
+int bluetoothChat(const std::string&, std::string_view, bool) {
     std::cerr << "Bluetooth chat requires Linux and a build with BlueZ headers.\n";
     return 1;
 }

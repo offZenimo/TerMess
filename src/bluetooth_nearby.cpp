@@ -29,8 +29,6 @@
 namespace nearby {
 #if defined(_WIN32) || defined(TERMESS_BLUEZ_DISCOVERY)
 namespace {
-constexpr int presenceChannel = 18;
-constexpr std::string_view signature = "TerMess/1 ";
 using Clock = std::chrono::steady_clock;
 
 #ifdef _WIN32

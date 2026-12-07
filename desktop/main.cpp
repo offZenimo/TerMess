@@ -6,7 +6,18 @@
 #include <QSettings>
 #include <QTranslator>
 
+#ifdef Q_OS_MACOS
+#include "bluetooth_macos.hpp"
+
+#include <string_view>
+#endif
+
 int main(int argc, char* argv[]) {
+#ifdef Q_OS_MACOS
+    if (argc == 4 && std::string_view(argv[2]) == "--bluetooth-control") {
+        return runMacBluetooth(argc, argv);
+    }
+#endif
     QApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("TerMess"));
     app.setApplicationName(QStringLiteral("TerMess"));

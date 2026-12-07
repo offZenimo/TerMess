@@ -6,6 +6,7 @@
 
 #include "bluetooth_nearby.hpp"
 #include "bluetooth_conversation.hpp"
+#include <algorithm>
 #include <cstdio>
 
 namespace {
@@ -102,9 +103,41 @@ private:
     bool overflow = false;
 };
 
-int chat(SOCKET fd, const std::string& name, bool host) {
+template<class Conversation>
+Result readPipe(ConsoleInput& input, Conversation& conversation, std::string& line) {
+    DWORD available = 0;
+    if (!PeekNamedPipe(input.handle, nullptr, 0, nullptr, &available, nullptr)) {
+        return GetLastError() == ERROR_BROKEN_PIPE ? Result::closed : Result::error;
+    }
+    if (available == 0) {
+        return Result::running;
+    }
+    char buffer[bluetooth::messageLimit + 6];
+    DWORD count = 0;
+    if (!ReadFile(input.handle, buffer, (std::min)(available, static_cast<DWORD>(sizeof(buffer))), &count, nullptr)) {
+        return Result::error;
+    }
+    for (DWORD i = 0; i < count; ++i) {
+        const auto c = static_cast<unsigned char>(buffer[i]);
+        if (c == '\n') {
+            const auto result = conversation.input(line);
+            line.clear();
+            if (result != Result::running) {
+                return result;
+            }
+        } else if (line.size() == bluetooth::messageLimit + 5 || c < 32 || c == 127) {
+            return Result::error;
+        } else {
+            line.push_back(static_cast<char>(c));
+        }
+    }
+    return Result::running;
+}
+
+int chat(SOCKET fd, const std::string& name, bool host, bool control) {
     ConsoleInput input;
-    bluetooth::Conversation conversation(name, host, [fd](const std::string& line) { return sendFrame(fd, line); });
+    std::string pipeLine;
+    bluetooth::Conversation conversation(name, host, [fd](const std::string& line) { return sendFrame(fd, line); }, control);
     for (;;) {
         fd_set readable;
         FD_ZERO(&readable);
@@ -123,6 +156,11 @@ int chat(SOCKET fd, const std::string& name, bool host) {
             if (conversation.receive({buffer, static_cast<std::size_t>(count)}) == Result::error)
                 return 1;
         }
+        if (control) {
+            const auto result = readPipe(input, conversation, pipeLine);
+            if (result != Result::running) return result == Result::error;
+            continue;
+        }
         DWORD wait = WaitForSingleObject(input.handle, 0);
         if (wait == WAIT_FAILED) return 1;
         if (wait == WAIT_OBJECT_0) {
@@ -132,7 +170,7 @@ int chat(SOCKET fd, const std::string& name, bool host) {
     }
 }
 
-int run(const std::string& name, bool host, SOCKADDR_BTH address) {
+int run(const std::string& name, bool host, SOCKADDR_BTH address, bool control) {
     SOCKET fd = socket(AF_BTH, SOCK_STREAM, BTHPROTO_RFCOMM);
     if (fd == INVALID_SOCKET) return socketError("Bluetooth socket");
     auto* addr = reinterpret_cast<sockaddr*>(&address);
@@ -144,14 +182,16 @@ int run(const std::string& name, bool host, SOCKADDR_BTH address) {
             int length = sizeof(address);
             if (getsockname(fd, addr, &length) == 0 && address.btAddr)
                 std::cout << "Local Bluetooth address: " << formatAddress(address.btAddr) << std::endl;
-            std::cout << "Listening on RFCOMM channel " << bluetooth::channel << std::endl;
+            if (control) std::cout << "LISTENING" << std::endl;
+            else std::cout << "Listening on RFCOMM channel " << bluetooth::channel << std::endl;
             length = sizeof(address);
             SOCKET peer = accept(fd, addr, &length);
             if (peer == INVALID_SOCKET) status = socketError("accept");
             else {
                 closesocket(fd);
-                std::cout << "Incoming Bluetooth request from " << formatAddress(address.btAddr) << std::endl;
-                status = chat(peer, name, true);
+                std::cout << (control ? "REQUEST " : "Incoming Bluetooth request from ")
+                          << formatAddress(address.btAddr) << std::endl;
+                status = chat(peer, name, true, control);
                 closesocket(peer);
                 return status;
             }
@@ -159,7 +199,7 @@ int run(const std::string& name, bool host, SOCKADDR_BTH address) {
     } else if (connect(fd, addr, sizeof(address))) {
         status = socketError("Bluetooth connect");
     } else {
-        status = chat(fd, name, false);
+        status = chat(fd, name, false, control);
     }
     closesocket(fd);
     return status;
@@ -167,7 +207,8 @@ int run(const std::string& name, bool host, SOCKADDR_BTH address) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 4 || !protocol::isValidName(argv[1]) || std::string_view(argv[2]) != "--bluetooth") {
+    const bool control = argc == 4 && std::string_view(argv[2]) == "--bluetooth-control";
+    if (argc != 4 || !protocol::isValidName(argv[1]) || (!control && std::string_view(argv[2]) != "--bluetooth")) {
         std::cerr << "Usage: termess-client.exe <nickname> --bluetooth listen|visible|scan|AA:BB:CC:DD:EE:FF\n";
         return 1;
     }
@@ -184,7 +225,7 @@ int main(int argc, char** argv) {
     }
     address.btAddr = remote;
     DWORD mode;
-    if (!discovery && !GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode)) {
+    if (!control && !discovery && !GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode)) {
         std::cerr << "Run the client in an interactive Windows terminal.\n";
         return 1;
     }
@@ -195,12 +236,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     const UINT previousCodePage = GetConsoleOutputCP();
-    SetConsoleOutputCP(CP_UTF8);
+    if (!control) SetConsoleOutputCP(CP_UTF8);
     int status;
     if (command == "visible") status = nearby::advertise(argv[1]);
     else if (command == "scan") status = nearby::scan();
-    else status = run(argv[1], host, address);
-    SetConsoleOutputCP(previousCodePage);
+    else status = run(argv[1], host, address, control);
+    if (!control) SetConsoleOutputCP(previousCodePage);
     WSACleanup();
     return status;
 }
