@@ -131,6 +131,7 @@ void ChatWindow::showLocalRooms(bool hostRoom) {
     key_->clear();
     connect_->setEnabled(false);
     joiningLocalRoom_ = true;
+    localRoomSession_ = true;
     if (hostRoom) {
         loginNotice_->setText(tr("Starting your local room…"));
         localRoom_->host(QHostAddress(interfaces->currentText()), self_);

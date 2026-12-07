@@ -1351,6 +1351,34 @@ In View, you can hide the text of messages in system notifications.</source>
             <source>Connect to a local IPv4 network first.</source>
             <translation>Сначала подключитесь к локальной сети IPv4.</translation>
         </message>
+        <message>
+            <source>Choose image…</source>
+            <translation>Выбрать изображение…</translation>
+        </message>
+        <message>
+            <source>Choose image</source>
+            <translation>Выберите изображение</translation>
+        </message>
+        <message>
+            <source>Remove avatar</source>
+            <translation>Удалить аватар</translation>
+        </message>
+        <message>
+            <source>Images (*.jpg *.jpeg *.png *.webp *.bmp)</source>
+            <translation>Изображения (*.jpg *.jpeg *.png *.webp *.bmp)</translation>
+        </message>
+        <message>
+            <source>Could not read the image. Choose a smaller JPEG, PNG, WebP or BMP file.</source>
+            <translation>Не удалось прочитать изображение. Выберите JPEG, PNG, WebP или BMP меньшего размера.</translation>
+        </message>
+        <message>
+            <source>Disconnected from the Wi-Fi room.</source>
+            <translation>Соединение с локальным чатом закрыто.</translation>
+        </message>
+        <message>
+            <source>Wi-Fi · Local room</source>
+            <translation>Wi-Fi · Локальный чат</translation>
+        </message>
     </context>
     <context>
         <name>ServerConnection</name>
@@ -1748,6 +1776,14 @@ In View, you can hide the text of messages in system notifications.</source>
         <message>
             <source>Could not configure the local room certificate.</source>
             <translation>Не удалось настроить сертификат локального чата.</translation>
+        </message>
+        <message>
+            <source>The selected Wi-Fi address is no longer available.</source>
+            <translation>Выбранный Wi-Fi-адрес больше недоступен.</translation>
+        </message>
+        <message>
+            <source>Could not start TLS on the selected network.</source>
+            <translation>Не удалось запустить защищённое подключение в выбранной сети.</translation>
         </message>
     </context>
 </TS>

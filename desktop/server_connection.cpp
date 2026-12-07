@@ -44,6 +44,9 @@ ServerConnection::ServerConnection(QObject* parent) : QObject(parent) {
         for (const auto& error : errors) {
             if (error.error() != QSslError::SelfSignedCertificate &&
                 error.error() != QSslError::CertificateUntrusted &&
+                error.error() != QSslError::UnableToGetIssuerCertificate &&
+                error.error() != QSslError::UnableToGetLocalIssuerCertificate &&
+                error.error() != QSslError::SelfSignedCertificateInChain &&
                 error.error() != QSslError::UnableToVerifyFirstCertificate) return;
         }
         socket_.ignoreSslErrors(errors);

@@ -123,6 +123,7 @@ void applyAppearance(const QString& theme, int scale) {
         QPushButton[iconButton="true"]:focus { border: 1px solid transparent; }
         QPushButton[iconButton="true"]::menu-indicator { image: none; }
         QPushButton#sendButton:enabled { background: #a1e8cc; }
+        QPushButton#sendButton:disabled { background: %5; }
         QPushButton#sendButton:hover:enabled { background: #c1f3df; }
         QWidget#workspaceToolbar { background: %1; border-bottom: 1px solid %4; }
         QWidget#signInCard { background: %3; border: 1px solid %4; border-radius: 12px; }

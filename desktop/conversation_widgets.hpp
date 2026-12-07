@@ -27,7 +27,7 @@ public:
 class ConversationView final : public QTextBrowser {
 public:
     using QTextBrowser::QTextBrowser;
-    enum Property { bubbleStart = QTextFormat::UserProperty + 20, bubbleEnd, outgoing, avatar, picture, dateDivider, reactionChip };
+    enum Property { bubbleStart = QTextFormat::UserProperty + 20, bubbleEnd, outgoing, avatar, picture, dateDivider, reactionChip, replyCard };
 
 protected:
     void paintEvent(QPaintEvent* event) override;

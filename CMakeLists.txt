@@ -56,6 +56,22 @@ add_library(termess-desktop-ui STATIC
 )
 target_include_directories(termess-desktop-ui PUBLIC desktop PRIVATE src)
 target_link_libraries(termess-desktop-ui PUBLIC Qt6::Widgets Qt6::Network Qt6::Multimedia Qt6::MultimediaWidgets)
+# An embedded TLS listener lets desktop builds host a guest room without a separate server.
+option(TERMESS_EMBEDDED_ROOM "Build the embedded desktop Wi-Fi host" ON)
+if(TERMESS_EMBEDDED_ROOM)
+    if(WIN32)
+        set(OPENSSL_USE_STATIC_LIBS TRUE)
+    endif()
+    find_package(OpenSSL 3 QUIET COMPONENTS SSL Crypto)
+    if(OpenSSL_FOUND)
+        target_sources(termess-desktop-ui PRIVATE
+            desktop/local_room_server.cpp desktop/local_room_server.hpp src/chat.cpp src/files.cpp)
+        target_link_libraries(termess-desktop-ui PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+        target_compile_definitions(termess-desktop-ui PRIVATE TERMESS_EMBEDDED_ROOM)
+    else()
+        message(STATUS "OpenSSL 3 development libraries unavailable. Using the external Wi-Fi host helper.")
+    endif()
+endif()
 qt_add_resources(termess-desktop-ui "termess_reactions"
     PREFIX "/fonts"
     BASE "desktop/fonts"
@@ -115,6 +131,9 @@ if(BUILD_TESTING)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
     add_executable(termess-desktop-test tests/desktop_test.cpp)
     target_link_libraries(termess-desktop-test PRIVATE termess-desktop-ui Qt6::Test)
+    if(TERMESS_EMBEDDED_ROOM AND OpenSSL_FOUND)
+        target_compile_definitions(termess-desktop-test PRIVATE TERMESS_EMBEDDED_ROOM)
+    endif()
     add_test(NAME desktop COMMAND termess-desktop-test)
     set_tests_properties(desktop PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
 endif()

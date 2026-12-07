@@ -1,16 +1,21 @@
 #include "chat_window.hpp"
 
 #include "conversation_widgets.hpp"
+#include "protocol.hpp"
 
 #include <QBuffer>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QHBoxLayout>
 #include <QFormLayout>
 #include <QImageReader>
 #include <QLineEdit>
 #include <QNetworkReply>
 #include <QPushButton>
 #include <algorithm>
+#include <utility>
 
 namespace {
 
@@ -23,6 +28,38 @@ QUrl avatarUrl(const QString& value) {
 bool validProfileText(const QByteArray& text, int limit) {
     return text.size() <= limit && std::none_of(text.cbegin(), text.cend(),
         [](unsigned char ch) { return ch < 32 || ch == 127; });
+}
+
+QByteArray preparePhoto(const QString& path) {
+    if (QFileInfo(path).size() > 12 * 1024 * 1024) return {};
+    QImageReader reader(path);
+    const auto size = reader.size();
+    if (!size.isValid() || qint64(size.width()) * size.height() > 24000000) return {};
+    reader.setAutoTransform(true);
+    reader.setScaledSize(size.scaled(256, 256, Qt::KeepAspectRatio));
+    const auto decoded = reader.read();
+    const auto side = qMin(decoded.width(), decoded.height());
+    if (side == 0) return {};
+    const auto square = decoded.copy((decoded.width() - side) / 2, (decoded.height() - side) / 2, side, side)
+        .scaled(144, 144, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    for (auto quality : {84, 70, 52}) {
+        QByteArray jpeg;
+        QBuffer output(&jpeg);
+        if (!output.open(QIODevice::WriteOnly) || !square.save(&output, "JPEG", quality)) return {};
+        auto encoded = jpeg.toBase64();
+        if (encoded.size() <= qsizetype(protocol::maxAvatarBase64Bytes)) return encoded;
+    }
+    return {};
+}
+
+QPixmap decodePhoto(const QByteArray& encoded) {
+    auto bytes = QByteArray::fromBase64(encoded, QByteArray::AbortOnBase64DecodingErrors);
+    QBuffer source(&bytes);
+    source.open(QIODevice::ReadOnly);
+    QImageReader reader(&source, "JPEG");
+    const auto size = reader.size();
+    if (!size.isValid() || size.width() > 256 || size.height() > 256) return {};
+    return QPixmap::fromImage(reader.read());
 }
 
 }  // namespace
@@ -39,9 +76,16 @@ QPixmap ChatWindow::avatarPhoto(const QString& nickname) const {
 
 void ChatWindow::showProfile(const QString& nickname) {
     if (!signedIn_) return;
-    if (account_ && pending_.command == Command::none &&
-        request("PROFILE " + nickname.toLatin1(), {Command::profileRead, nickname, QStringLiteral("open")})) return;
+    if (account_ && pending_.command == Command::none && requestProfile(nickname, QStringLiteral("open"))) return;
     openProfileEditor(nickname);
+}
+
+bool ChatWindow::requestProfile(const QString& nickname, const QString& action) {
+    if (pending_.command != Command::none) return false;
+    profileImage_.clear();
+    profileFields_.clear();
+    const auto command = extendedProfile_ ? "PROFILE2 " : "PROFILE ";
+    return request(command + nickname.toLatin1(), {Command::profileRead, nickname, action, extendedProfile_ ? 1 : 0});
 }
 
 void ChatWindow::openProfileEditor(const QString& nickname) {
@@ -79,6 +123,41 @@ void ChatWindow::openProfileEditor(const QString& nickname) {
     notice->setTextFormat(Qt::PlainText);
     if (!editable && own)
         notice->setText(account_ ? tr("Profile data is unavailable.") : tr("Sign in with a device key to edit your profile."));
+    QByteArray localPhoto = profile.image;
+    if (editable && extendedProfile_) {
+        auto* tools = new QHBoxLayout;
+        auto* browse = new QPushButton(tr("Choose image…"));
+        browse->setObjectName(QStringLiteral("profileChooseImage"));
+        auto* remove = new QPushButton(tr("Remove avatar"));
+        tools->addWidget(browse);
+        tools->addWidget(remove);
+        layout->addRow(tools);
+        connect(browse, &QPushButton::clicked, &dialog, [&, this] {
+            const auto file = QFileDialog::getOpenFileName(&dialog, tr("Choose image"), {},
+                tr("Images (*.jpg *.jpeg *.png *.webp *.bmp)"));
+            if (file.isEmpty()) return;
+            auto data = preparePhoto(file);
+            const auto preview = decodePhoto(data);
+            if (preview.isNull()) {
+                notice->setText(tr("Could not read the image. Choose a smaller JPEG, PNG, WebP or BMP file."));
+                return;
+            }
+            localPhoto = std::move(data);
+            picture->setPixmap(conversationAvatar(displayName(nickname), 72, devicePixelRatioF(), preview));
+            avatar->clear();
+            notice->clear();
+        });
+        connect(remove, &QPushButton::clicked, &dialog, [&, this] {
+            localPhoto.clear();
+            avatar->clear();
+            picture->setPixmap(conversationAvatar(displayName(nickname), 72, devicePixelRatioF()));
+        });
+        connect(avatar, &QLineEdit::textEdited, &dialog, [&, this](const QString& text) {
+            if (text.isEmpty() || localPhoto.isEmpty()) return;
+            localPhoto.clear();
+            picture->setPixmap(conversationAvatar(displayName(nickname), 72, devicePixelRatioF()));
+        });
+    }
     layout->addRow(notice);
     auto* buttons = new QDialogButtonBox(editable ? QDialogButtonBox::Save | QDialogButtonBox::Cancel
                                                  : QDialogButtonBox::Close);
@@ -98,9 +177,16 @@ void ChatWindow::openProfileEditor(const QString& nickname) {
             notice->setText(tr("Wait for the current request and try again."));
             return;
         }
-        if (display != profile.name.toUtf8()) profileUpdates_.append({"display", display});
-        if (description != profile.bio.toUtf8()) profileUpdates_.append({"bio", description});
-        if (photo != profile.avatar.toEncoded()) profileUpdates_.append({"avatar", photo});
+        if (display != profile.name.toUtf8()) profileUpdates_.append("SETPROFILE display " + display);
+        if (description != profile.bio.toUtf8()) profileUpdates_.append("SETPROFILE bio " + description);
+        if (!localPhoto.isEmpty() && localPhoto != profile.image) {
+            profileUpdates_.append("SETPROFILE_IMAGE BEGIN");
+            for (qsizetype offset = 0; offset < localPhoto.size(); offset += protocol::avatarChunkBytes)
+                profileUpdates_.append("SETPROFILE_IMAGE CHUNK " + localPhoto.mid(offset, protocol::avatarChunkBytes));
+            profileUpdates_.append("SETPROFILE_IMAGE END");
+        } else if (photo != profile.avatar.toEncoded() || (localPhoto.isEmpty() && !profile.image.isEmpty())) {
+            profileUpdates_.append("SETPROFILE avatar " + photo);
+        }
         if (!profileUpdates_.isEmpty() && !sendProfileUpdate()) {
             profileUpdates_.clear();
             notice->setText(tr("Could not save your profile."));
@@ -114,23 +200,26 @@ void ChatWindow::openProfileEditor(const QString& nickname) {
 
 bool ChatWindow::sendProfileUpdate() {
     if (profileUpdates_.isEmpty()) return false;
-    const auto [field, value] = profileUpdates_.takeFirst();
-    return request("SETPROFILE " + field + ' ' + value, {Command::profileSave, self_});
+    return request(profileUpdates_.takeFirst(), {Command::profileSave, self_});
 }
 
 void ChatWindow::receiveProfile(const QByteArray& fields) {
     const auto parts = fields.split('\t');
-    if (parts.size() != 4 || QString::fromLatin1(parts.first()) != pending_.chat) return;
+    if (parts.size() != 4 || QString::fromLatin1(parts.first()) != pending_.chat) {
+        finishRequest(tr("Profile data is unavailable."));
+        return;
+    }
     const auto nickname = pending_.chat;
     const auto action = pending_.body;
     auto& profile = profiles_[nickname];
     profile.name = QString::fromUtf8(parts.at(1));
     profile.bio = QString::fromUtf8(parts.at(2));
     const auto url = avatarUrl(QString::fromUtf8(parts.at(3)));
-    if (url != profile.avatar) {
+    if (url != profile.avatar || profileImage_ != profile.image) {
         profile.avatar = url;
-        profile.photo = {};
-        if (url.isValid() && !url.isEmpty()) loadAvatar(nickname);
+        profile.image = std::exchange(profileImage_, {});
+        profile.photo = profile.image.isEmpty() ? QPixmap{} : decodePhoto(profile.image);
+        if (profile.image.isEmpty() && !url.isEmpty()) loadAvatar(nickname);
     }
     updateProfileWidgets();
     finishRequest();

@@ -9,6 +9,7 @@
 #include <memory>
 
 class QTimer;
+class LocalRoomServer;
 
 class LocalRoom final : public QObject {
     Q_OBJECT
@@ -46,6 +47,8 @@ signals:
 
 private:
     void fail(const QString& message);
+    void publish();
+    LocalRoomServer* embedded_ = nullptr;
     QProcess process_;
     QUdpSocket responder_;
     QTimer* timer_;
