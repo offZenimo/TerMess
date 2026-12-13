@@ -32,17 +32,19 @@ QByteArray pemBytes(BIO* bio) {
 QSslConfiguration makeCertificate(const QHostAddress& address) {
     using Key = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
     using Cert = std::unique_ptr<X509, decltype(&X509_free)>;
+    using Name = std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)>;
     using Bio = std::unique_ptr<BIO, decltype(&BIO_free)>;
     const Key key(EVP_RSA_gen(2048), EVP_PKEY_free);
     const Cert cert(X509_new(), X509_free);
-    if (!key || !cert) return {};
-    auto* name = X509_get_subject_name(cert.get());
+    const Name name(X509_NAME_new(), X509_NAME_free);
+    if (!key || !cert || !name) return {};
     if (X509_set_version(cert.get(), 2) != 1 || ASN1_INTEGER_set(X509_get_serialNumber(cert.get()), 1) != 1 ||
         !X509_gmtime_adj(X509_getm_notBefore(cert.get()), -60) || !X509_gmtime_adj(X509_getm_notAfter(cert.get()), 86400) ||
         X509_set_pubkey(cert.get(), key.get()) != 1 ||
-        X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
+        X509_NAME_add_entry_by_txt(name.get(), "CN", MBSTRING_ASC,
             reinterpret_cast<const unsigned char*>("TerMess Local Room"), -1, -1, 0) != 1 ||
-        X509_set_issuer_name(cert.get(), name) != 1) return {};
+        X509_set_subject_name(cert.get(), name.get()) != 1 ||
+        X509_set_issuer_name(cert.get(), name.get()) != 1) return {};
     const auto san = "IP:" + address.toString().toLatin1();
     const std::unique_ptr<X509_EXTENSION, decltype(&X509_EXTENSION_free)> ip(
         X509V3_EXT_conf_nid(nullptr, nullptr, NID_subject_alt_name, san.constData()), X509_EXTENSION_free);
