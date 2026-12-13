@@ -66,15 +66,16 @@
     <section>
       <p class="kicker">БГУИР · Защита проекта</p>
       <h1>TerMess</h1>
-      <p class="summary">Локальный мессенджер на C++17 с собственным TCP-протоколом</p>
+      <p class="summary">Мессенджер C++17: GUI 2.0, TM-Lite, TCP/TLS и Bluetooth</p>
     </section>
 
     <section>
       <p class="kicker">Возможности</p>
-      <h2>Два режима переписки</h2>
+      <h2>Режимы переписки</h2>
       <div class="grid">
-        <article><h3>Гость в LAN</h3><p>Временный ник, общие комнаты, поиск и статусы присутствия.</p></article>
+        <article><h3>Гость в LAN</h3><p>Временный ник, комнаты, поиск, Wi-Fi-приглашения.</p></article>
         <article><h3>Аккаунт с ключом</h3><p>Профиль и личная история сохраняются в SQLite. Сервер слушает на loopback.</p></article>
+        <article><h3>Bluetooth</h3><p>Прямой чат без сервера с подтверждением подключения.</p></article>
       </div>
     </section>
 
@@ -82,7 +83,7 @@
       <p class="kicker">Архитектура</p>
       <h2>От команды до записи в базе</h2>
       <div class="grid">
-        <article><h3>Терминал</h3><p><code>Session</code> принимает ввод через интерфейс <code>Transport</code>, реализованный в <code>TcpTransport</code>.</p></article>
+        <article><h3>Клиенты</h3><p>Qt <code>ChatWindow</code> и <code>ServerConnection</code>; TM-Lite: <code>Session</code>, <code>Transport</code>, <code>TcpTransport</code>.</p></article>
         <article><h3>Сервер</h3><p><code>poll</code> обслуживает сокеты. <code>Chat</code> разбирает полные строки и проверяет участников.</p></article>
         <article><h3>Хранилище</h3><p><code>Storage</code> обновляет таблицы аккаунтов и сообщений параметризованными запросами.</p></article>
       </div>
@@ -94,7 +95,7 @@
       <div class="grid">
         <article><h3><code>SENT</code></h3><p>Сервер принял сообщение и присвоил ему ID.</p></article>
         <article><h3><code>DELIVERED</code></h3><p>Клиент адресата обработал событие и отправил <code>ACK</code>.</p></article>
-        <article><h3><code>READ</code></h3><p>Адресат подтвердил прочтение командой <code>/read ID</code>.</p></article>
+        <article><h3><code>READ</code></h3><p>Адресат прочитал сообщение в GUI или подтвердил командой <code>/read ID</code>.</p></article>
       </div>
     </section>
 
@@ -104,7 +105,7 @@
       <div class="grid">
         <article><h3><strong class="metric">32</strong> клиента</h3><p>Одновременно подключены к одному серверу.</p></article>
         <article><h3><strong class="metric">640</strong> сообщений</h3><p>Тест подтверждает получение всех ожидаемых сообщений.</p></article>
-        <article><h3><strong class="metric">5</strong> сценариев функций</h3><p>Комнаты, права на сообщения, SQLite, лимит подключений и переподключение.</p></article>
+        <article><h3><strong class="metric">17</strong> сценариев функций</h3><p>Комнаты, права на сообщения, SQLite, лимит подключений и переподключение.</p></article>
       </div>
     </section>
 
@@ -121,11 +122,11 @@
 
     <section>
       <p class="kicker">Дорожная карта</p>
-      <h2>Следующие задачи</h2>
+      <h2>GUI 2.0: приёмка и развитие</h2>
       <div class="grid">
-        <article><h3>Bluetooth</h3><p>Обнаружение рядом и соединение с явным подтверждением.</p></article>
-        <article><h3>Интерфейс и файлы</h3><p>Графический клиент и выбор вложений в проводнике.</p></article>
-        <article><h3>Защита сети</h3><p>TLS для серверного подключения за пределами доверенной сети.</p></article>
+        <article><h3>GUI и медиа</h3><p>Календарь, профили, опросы, вложения, голосовые. Проверка на реальных устройствах.</p></article>
+        <article><h3>Wi-Fi и Bluetooth</h3><p>Проверка подключения по приглашению и обмена по радио.</p></article>
+        <article><h3>Дальнейшие задачи</h3><p>Многострочный Markdown и встроенный PDF. TLS уже реализован.</p></article>
       </div>
     </section>
   </main>
