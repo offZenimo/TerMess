@@ -7,13 +7,22 @@
 #include <QHash>
 #include <QList>
 #include <QMainWindow>
+#include <QNetworkAccessManager>
+#include <QPixmap>
+#include <QUrl>
 #include <QSet>
 #include <QString>
 #include <QTextFormat>
 
 class MediaPreview;
+class QMediaPlayer;
+class QTemporaryFile;
+class ActionToast;
+class LocalRoom;
 class VoiceRecorder;
+class QDate;
 class QAction;
+class QActionGroup;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -64,6 +73,9 @@ private:
         QList<int> pollVotes{};
         int ownVote = -1;
         bool system = false;
+        quint64 attachmentGroup = 0;
+        bool unread = false;
+        bool publicPoll = false;
     };
 
     struct Conversation {
@@ -75,7 +87,8 @@ private:
         QStringList attachmentPaths;
         qint64 replyTo = 0;
         bool historyLoaded = false;
-        unsigned unread = 0;
+        qsizetype unread = 0;
+        qint64 lastActivity = 0;
         qsizetype firstUnreadRow = -1;
         QSet<qint64> unreadReactions;
         int sendTimer = -1;
@@ -102,8 +115,8 @@ private:
     static constexpr int messageIdProperty = QTextFormat::UserProperty + 1;
     static constexpr int messageRowProperty = QTextFormat::UserProperty + 2;
 
-    enum class Command { none, send, join, leave, history, read, pin, unpin, react, forward, remove,
-                         block, unblock, blockedList, roomMembers, readers, chatTimer, pollCreate, pollVote };
+    enum class Command { none, send, join, leave, history, historyDay, read, pin, unpin, react, forward, remove,
+                         block, unblock, blockedList, roomMembers, readers, chatTimer, pollCreate, pollVote, edit, profileRead, profileSave, pollVoters };
     struct Request {
         Command command = Command::none;
         QString chat;
@@ -116,6 +129,25 @@ private:
     QWidget* buildSearchBar();
     QWidget* buildPinnedBar();
     void buildMenus();
+    void showSettings();
+    void resetSessionPreferences();
+    void toggleVoicePlayback(quint64 id);
+    void stopVoicePlayback();
+    void showLocalRooms(bool host);
+    void showProfile(const QString& nickname);
+    void openProfileEditor(const QString& nickname);
+    void receiveProfile(const QByteArray& fields);
+    bool requestProfile(const QString& nickname, const QString& action = {});
+    bool sendProfileUpdate();
+    void updateProfileWidgets();
+    void updateOwnProfileLabel();
+    void loadAvatar(const QString& nickname);
+    QString displayName(const QString& nickname) const;
+    QPixmap avatarPhoto(const QString& nickname) const;
+    void showCalendar();
+    bool jumpToDate(const QDate& date);
+    void finishDayHistory();
+    void jumpToRow(qsizetype row);
     void setupTray();
     void syncTray();
     void notifyIncoming(const QString& key, const QString& summary, qint64 reactionId = 0);
@@ -123,7 +155,8 @@ private:
     void updateNetworkMode(ServerConnection::Mode mode);
     void setSidebarVisible(bool visible);
     void updateLayout();
-    void markActiveChatRead();
+    void positionOverlays();
+    void closeActiveChat();
     void scheduleChatRequests();
     bool messageBodyVisible(int position) const;
     void startSession();
@@ -131,9 +164,9 @@ private:
     void addChat(bool room);
     void leaveRoom();
     void showNames(const QString& title, const QStringList& names);
-    void showTimerOptions();
+    void showTimerOptions(bool wholeChat);
     void createPoll();
-    void showPoll(qint64 id);
+    void editMessage(qint64 id);
     void chooseChat();
     void selectChat(const QString& key);
     void showChatMenu(const QPoint& point);
@@ -155,6 +188,8 @@ private:
     void setMessagePriority(qint64 id, int priority, const QString& folder = {});
     void saveImportantMarks();
     void renderImportantMessages();
+    QStringList savedFolderKeys() const;
+    void arrangeSavedFolders();
     void showPinnedMessages();
     QList<const Message*> pinnedByDate(const Conversation& chat) const;
     void updatePinnedPreview(const Conversation* chat);
@@ -191,6 +226,24 @@ private:
     Message* findMessage(qint64 id);
     QString chatError(const QByteArray& code) const;
 
+    struct Profile {
+        QString name;
+        QString bio;
+        QUrl avatar;
+        QByteArray image;
+        QPixmap photo;
+    };
+    QNetworkAccessManager avatarNetwork_;
+    QHash<QString, Profile> profiles_;
+    QSet<QString> profileLookups_;
+    QList<QByteArray> profileUpdates_;
+    QByteArray profileFields_;
+    QByteArray profileImage_;
+    bool extendedProfile_ = true;
+    quint64 profileSession_ = 0;
+    LocalRoom* localRoom_;
+    bool joiningLocalRoom_ = false;
+    bool localRoomSession_ = false;
     ServerConnection connection_;
     AttachmentTransfer attachments_{connection_};
     QTimer requestTimer_;
@@ -198,6 +251,7 @@ private:
     QHash<QString, Conversation> chats_;
     QList<Message> history_;
     QList<int> bodyOffsets_;
+    QHash<qint64, int> reactionOffsets_;
     QList<SearchMatch> searchMatches_;
     int activeSearchMatch_ = -1;
     qint64 pinnedPreviewId_ = 0;
@@ -209,6 +263,8 @@ private:
     QSet<qint64> hiddenMessages_;
     QHash<qint64, ImportantMark> messagePriorities_;
     QStringList importantFolders_;
+    QStringList savedFolderOrder_;
+    QStringList hiddenSavedPresets_;
     QHash<QString, ChatMark> chatMarks_;
     QStringList chatFolders_;
     QStringList blockedUsers_;
@@ -217,9 +273,11 @@ private:
     QString attachmentBatchChat_;
     QString attachmentBatchCaption_;
     QStringList attachmentBatch_;
+    quint64 attachmentGroup_ = 0;
     bool stopAttachmentBatch_ = false;
     Request pending_;
     bool account_ = false;
+    bool blockedListLoaded_ = false;
     bool signedIn_ = false;
     bool compact_ = false;
     bool hiddenInTray_ = false;
@@ -236,41 +294,68 @@ private:
     QLabel* accountLabel_;
     QSplitter* splitter_;
     QWidget* sidebarPanel_;
+    QWidget* conversationPanel_ = nullptr;
+    QWidget* chatHeader_;
+    QWidget* emptyChat_;
+    QPushButton* emptyNewChat_;
+    QLineEdit* chatListSearch_;
     QListWidget* sidebar_;
     QComboBox* chatFilter_;
+    QPushButton* folderMenuButton_;
+    QAction* searchIcon_;
     QPushButton* toggleChats_;
     QAction* disconnectAction_;
+    QActionGroup* themeActions_;
+    QActionGroup* scaleActions_;
+    QActionGroup* languageActions_;
     QAction* findAction_;
     QAction* minimizeAction_ = nullptr;
     QAction* notificationsAction_;
     QAction* privateNotificationsAction_;
     QAction* newPollAction_;
+    QAction* messageTimerAction_;
+    QPushButton* composerOptions_;
     QSystemTrayIcon* tray_ = nullptr;
     QString notificationChat_;
     qint64 notificationReaction_ = 0;
     QPushButton* unreadMessagesButton_;
     QPushButton* unreadReactionsButton_;
     QLabel* chatTitle_;
+    QLabel* chatAvatar_;
+    QPushButton* ownProfile_ = nullptr;
+    QPushButton* sidebarSettings_;
+    QWidget* chatActivity_;
+    QWidget* workspaceToolbar_;
+    QPushButton* workspaceMenuButton_;
+    QPushButton* sidebarMenuButton_;
     QTabBar* conversationTabs_;
     QStackedWidget* conversationBody_;
     MediaPreview* mediaPreview_;
     quint64 previewedFile_ = 0;
     VoiceRecorder* voiceRecorder_;
+    QMediaPlayer* voicePlayer_;
+    QTemporaryFile* voiceFile_ = nullptr;
+    quint64 playingVoice_ = 0;
+    QTimer recordingClock_;
+    QElapsedTimer recordingElapsed_;
+    QLabel* recordingTime_;
     QString recordingChat_;
     QTreeWidget* importantMessages_;
     QComboBox* importantSort_;
     QPushButton* findButton_;
-    QPushButton* roomMembers_;
-    QPushButton* timerOptions_;
+    QPushButton* calendarButton_;
+    QPushButton* chatOptions_;
+    QAction* roomMembers_;
+    QAction* timerOptions_;
     QWidget* pinnedBar_;
     QPushButton* pinnedPreview_;
     QPushButton* pinnedMessages_;
     QWidget* searchBar_;
     QLineEdit* searchInput_;
-    QCheckBox* searchByMessage_;
+    QComboBox* searchMode_;
     QListWidget* searchResults_;
     QLabel* searchStatus_;
-    QLabel* feedback_;
+    ActionToast* feedback_;
     QTextBrowser* transcript_ = nullptr;
     QWidget* composerBar_;
     QWidget* attachmentBar_;
@@ -283,6 +368,6 @@ private:
     QPushButton* attach_;
     QPushButton* voice_;
     QPushButton* newChat_;
-    QPushButton* joinRoom_;
-    QPushButton* leaveRoom_;
+    QAction* joinRoom_;
+    QAction* leaveRoom_;
 };

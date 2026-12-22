@@ -53,7 +53,7 @@ bool Chat::relayFile(const FileUpload& upload, std::string_view frame) {
     return true;
 }
 
-void Chat::beginFile(Client& client, std::string_view args) {
+void Chat::beginFile(Client& client, std::string_view args, bool grouped) {
     if (client.upload) {
         client.queue("ERR FILE_ALREADY_SENDING");
         return;
@@ -62,6 +62,12 @@ void Chat::beginFile(Client& client, std::string_view args) {
     const auto target = takeField(args);
     const auto size = takeField(args);
     const auto name = takeField(args);
+    std::uint64_t group = 0;
+    if (grouped && !options::parseInteger(takeField(args), group, std::uint64_t{1},
+                                        std::numeric_limits<std::uint64_t>::max())) {
+        client.queue("ERR FILE_INVALID");
+        return;
+    }
     const auto caption = args;
     const auto nameLength = base64Size(name);
     const auto captionLength = base64Size(caption);
@@ -78,6 +84,7 @@ void Chat::beginFile(Client& client, std::string_view args) {
 
     FileUpload upload{nextFileId, bytes, {}, {}, std::chrono::steady_clock::now() + fileTimeout};
     upload.target = target;
+    upload.group = group;
     if (kind == "ROOM") {
         if (client.rooms.find(target) == client.rooms.end()) {
             client.queue("ERR FILE_NOT_IN_ROOM");
@@ -145,8 +152,8 @@ void Chat::handleFile(Client& client, std::string_view args) {
         return;
     }
     const auto action = takeField(args);
-    if (action == "BEGIN") {
-        beginFile(client, args);
+    if (action == "BEGIN" || (action == "BEGIN_GROUP" && client.fileBatches)) {
+        beginFile(client, args, action == "BEGIN_GROUP");
         return;
     }
     const auto id = takeField(args);

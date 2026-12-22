@@ -7,6 +7,7 @@ class QGraphicsScene;
 class QGraphicsView;
 class QLabel;
 class QMediaPlayer;
+class QPlainTextEdit;
 class QSlider;
 class QStackedWidget;
 class QTemporaryFile;
@@ -20,7 +21,7 @@ public:
     explicit MediaPreview(QWidget* parent = nullptr);
     bool openFile(const QString& path);
     bool openCached(const QString& name, const QByteArray& contents);
-    static bool isMediaName(const QString& name);
+    static bool canPreviewName(const QString& name);
     void reset();
 
 signals:
@@ -35,6 +36,7 @@ private:
     QGraphicsView* image_;
     QSlider* zoom_;
     QVideoWidget* video_;
+    QPlainTextEdit* document_;
     QMediaPlayer* player_;
     QAudioOutput* audio_;
     QToolButton* play_;

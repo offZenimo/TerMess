@@ -13,6 +13,7 @@ class VoiceRecorder final : public QObject {
 public:
     explicit VoiceRecorder(QObject* parent);
     bool active() const { return source_ != nullptr || starting_; }
+    bool recording() const { return source_ != nullptr; }
     void start();
     void stop(bool keep);
     void clearFiles();

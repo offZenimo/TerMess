@@ -41,10 +41,20 @@ void VoiceRecorder::start() {
     }
 #endif
     const auto device = QMediaDevices::defaultAudioInput();
-    auto format = device.preferredFormat();
+    if (device.isNull()) {
+        emit problem(tr("No microphone was found. Check the system recording device."));
+        return;
+    }
+    const auto preferred = device.preferredFormat();
+    auto format = preferred;
     format.setSampleFormat(QAudioFormat::Int16);
-    if (device.isNull() || !device.isFormatSupported(format) || !directory_.isValid()) {
+    if (!device.isFormatSupported(format)) format = preferred;
+    if (!format.isValid() || !device.isFormatSupported(format)) {
         emit problem(tr("A microphone with a supported recording format is required."));
+        return;
+    }
+    if (!directory_.isValid()) {
+        emit problem(tr("Could not save the recording."));
         return;
     }
     audio_.clear();
@@ -95,15 +105,21 @@ void VoiceRecorder::stop(bool keep) {
     if (file.open(QIODevice::WriteOnly)) {
         QDataStream header(&file);
         header.setByteOrder(QDataStream::LittleEndian);
+        const bool floating = format.sampleFormat() == QAudioFormat::Float;
         header.writeRawData("RIFF", 4);
-        header << quint32(size + 36);
+        header << quint32(size + size % 2 + (floating ? 48 : 36));
         header.writeRawData("WAVEfmt ", 8);
-        header << quint32(16) << quint16(1) << quint16(format.channelCount())
+        header << quint32(16) << quint16(floating ? 3 : 1) << quint16(format.channelCount())
                << quint32(format.sampleRate()) << quint32(format.sampleRate() * format.bytesPerFrame())
-               << quint16(format.bytesPerFrame()) << quint16(16);
+               << quint16(format.bytesPerFrame()) << quint16(format.bytesPerSample() * 8);
+        if (floating) {
+            header.writeRawData("fact", 4);
+            header << quint32(4) << quint32(size / format.bytesPerFrame());
+        }
         header.writeRawData("data", 4);
         header << quint32(size);
-        if (header.status() == QDataStream::Ok && file.write(data.constData(), size) == size && file.commit()) {
+        if (header.status() == QDataStream::Ok && file.write(data.constData(), size) == size &&
+            (size % 2 == 0 || file.putChar('\0')) && file.commit()) {
             emit recorded(path);
             return;
         }

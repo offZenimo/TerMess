@@ -64,6 +64,43 @@ class Peer:
 
 
 class FeatureTest(unittest.TestCase):
+    def test_history_day_reads_older_messages_only_for_participants(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as temp:
+            database = pathlib.Path(temp).resolve() / "old-history.sqlite"
+            with serve(port, HOST, 16, database), ExitStack() as stack:
+                for name in ("alice", "bob", "eve"):
+                    peer = Peer(stack, port)
+                    self.assertEqual(peer.exchange(f"AUTH {name} " + name[0] * 64), "OK NAME")
+            start = 1_780_358_400
+            end = start + 86400
+            with sqlite3.connect(database) as db:
+                db.executemany("INSERT INTO messages(sender,recipient,body,sent_at,deleted) VALUES(?,?,?,?,?)", [
+                    ("alice", "bob", "unknown date", 0, 0),
+                    ("alice", "bob", "previous day", start - 1, 0),
+                    ("bob", "alice", "first of target day", start, 0),
+                    ("alice", "bob", "", start + 1, 1),
+                    ("eve", "bob", "separate conversation", start + 2, 0),
+                    ("alice", "bob", "next day", end, 0),
+                ] + [("alice", "bob", f"recent {i}", end + i + 1, 0) for i in range(25)])
+            with serve(port, HOST, 16, database), ExitStack() as stack:
+                alice, eve = Peer(stack, port), Peer(stack, port)
+                for peer, name in [(alice, "alice"), (eve, "eve")]:
+                    self.assertEqual(peer.exchange(f"AUTH {name} " + name[0] * 64), "OK NAME")
+                    self.assertEqual(peer.exchange("CAPS CHAT_ACTIONS3"), "OK CAPS CHAT_ACTIONS3")
+                alice.send("HISTORY bob")
+                lines = []
+                while (line := alice.line()) != "OK HISTORY":
+                    lines.append(line)
+                self.assertFalse(any("first of target day" in line for line in lines))
+                self.assertEqual(alice.exchange(f"HISTORY_DAY bob {start} {end}"),
+                                 "HISTORY 3 bob alice 0 SENT BODY first of target day")
+                self.assertEqual(alice.line(), f"SENT_AT 3 {start}")
+                self.assertEqual(alice.line(), "OK HISTORY_DAY")
+                self.assertEqual(eve.exchange(f"HISTORY_DAY alice {start} {end}"), "OK HISTORY_DAY")
+                self.assertEqual(alice.exchange(f"HISTORY_DAY bob {end} {start}"), "ERR USAGE_HISTORY")
+                self.assertEqual(alice.exchange(f"HISTORY_DAY bob {start} {end + 10800}"), "ERR USAGE_HISTORY")
+
     def test_scheduled_message_and_poll_persist_or_expire_as_expected(self):
         port = free_port()
         with tempfile.TemporaryDirectory() as temp:
@@ -111,6 +148,38 @@ class FeatureTest(unittest.TestCase):
                 if not restart:
                     time.sleep(max(0, deadline - time.time()) + 0.1)
 
+    def test_public_poll_voters_are_visible_only_to_participants_after_restart(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as temp:
+            path = pathlib.Path(temp).resolve() / "poll.sqlite"
+            for restart in (False, True):
+                with serve(port, HOST, 16, path), ExitStack() as stack:
+                    alice, bob, eve = (Peer(stack, port) for _ in range(3))
+                    for peer, name in [(alice, "alice"), (bob, "bob"), (eve, "eve")]:
+                        self.assertEqual(peer.exchange(f"AUTH {name} " + name[0] * 64), "OK NAME")
+                        self.assertEqual(peer.exchange("CAPS CHAT_ACTIONS3"), "OK CAPS CHAT_ACTIONS3")
+                    if not restart:
+                        for suffix, message_id in [("_PUBLIC", 1), ("", 2)]:
+                            self.assertEqual(alice.exchange(f"POLL_CREATE USER{suffix} bob Day?|Mon|Tue"),
+                                             f"STATE {message_id} SENT")
+                            self.assertRegex(alice.line(), rf"^SENT_AT {message_id} \d+$")
+                            self.assertEqual(alice.line(), f"POLL_STATE {message_id} -1 0 0 |Mon|Tue")
+                            self.assertEqual(bob.line(), f"MSG2 {message_id} alice 0 Day?")
+                            self.assertRegex(bob.line(), rf"^SENT_AT {message_id} \d+$")
+                            self.assertEqual(bob.line(), f"POLL_STATE {message_id} -1 0 0 |Mon|Tue")
+                            if suffix:
+                                self.assertEqual(alice.line(), "POLL_PUBLIC 1")
+                                self.assertEqual(bob.line(), "POLL_PUBLIC 1")
+                        self.assertEqual(bob.exchange("VOTE 1 1"), "POLL_STATE 1 1 0 1 |Mon|Tue")
+                        self.assertEqual(bob.line(), "POLL_PUBLIC 1")
+                        self.assertEqual(bob.line(), "OK VOTE 1")
+                        self.assertEqual(alice.line(), "POLL_STATE 1 -1 0 1 |Mon|Tue")
+                        self.assertEqual(alice.line(), "POLL_PUBLIC 1")
+                    self.assertEqual(alice.exchange("POLL_VOTERS 1 1"), "POLL_VOTER 1 bob")
+                    self.assertEqual(alice.line(), "OK POLL_VOTERS 1")
+                    self.assertEqual(eve.exchange("POLL_VOTERS 1 1"), "ERR INVALID_POLL")
+                    self.assertEqual(alice.exchange("POLL_VOTERS 2 1"), "ERR INVALID_POLL")
+
     def test_shared_room_timer_and_votes(self):
         port = free_port()
         with serve(port), ExitStack() as stack:
@@ -135,6 +204,57 @@ class FeatureTest(unittest.TestCase):
             self.assertEqual(bob.line(), "POLL_STATE -1 -1 1 0 |Mo|Tu")
             self.assertEqual(alice.line(), "DELETED -1")
             self.assertEqual(bob.line(), "DELETED -1")
+
+    def test_forward_to_room_keeps_author_and_respects_membership(self):
+        port = free_port()
+        with serve(port), ExitStack() as stack:
+            alice, bob, cara = (Peer(stack, port) for _ in range(3))
+            for peer, name in [(alice, "alice"), (bob, "bob"), (cara, "cara")]:
+                self.assertEqual(peer.exchange(f"NAME {name}"), "OK NAME")
+                self.assertEqual(peer.exchange("CAPS CHAT_ACTIONS3"), "OK CAPS CHAT_ACTIONS3")
+            self.assertEqual(alice.exchange("SEND2 bob Forward me"), "STATE -1 SENT")
+            self.assertRegex(alice.line(), r"^SENT_AT -1 \d+$")
+            self.assertEqual(bob.line(), "MSG2 -1 alice 0 Forward me")
+            self.assertRegex(bob.line(), r"^SENT_AT -1 \d+$")
+            self.assertEqual(bob.exchange("FORWARD_ROOM team -1"), "ERR NOT_IN_ROOM")
+            self.assertEqual(bob.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(cara.exchange("JOIN team"), "OK JOIN team")
+            self.assertEqual(bob.line(), "ROOM_MEMBER team JOIN cara")
+            self.assertEqual(cara.exchange("FORWARD_ROOM team -1"), "ERR MESSAGE_NOT_FOUND")
+            for suffix, message_id, source in [("", -2, "alice"), (" anonymous", -3, "~")]:
+                self.assertRegex(bob.exchange(f"FORWARD_ROOM team -1{suffix}"),
+                                 rf"^ROOM2 team {message_id} bob 0 \d+ Forward me$")
+                self.assertEqual(bob.line(), f"ROOM_FORWARD {message_id} {source}")
+                self.assertEqual(bob.line(), "OK POST_FORWARD team")
+                self.assertRegex(cara.line(), rf"^ROOM2 team {message_id} bob 0 \d+ Forward me$")
+                self.assertEqual(cara.line(), f"ROOM_FORWARD {message_id} {source}")
+
+    def test_avatar_upload_survives_restart_and_can_be_removed(self):
+        port = free_port()
+        with tempfile.TemporaryDirectory() as temp:
+            path = pathlib.Path(temp).resolve() / "avatar.sqlite"
+            jpeg_data = "/9j/2Q=="
+            for restart in (False, True):
+                with serve(port, HOST, 16, path), ExitStack() as stack:
+                    alice, guest = (Peer(stack, port) for _ in range(2))
+                    self.assertEqual(alice.exchange("AUTH alice " + "a" * 64), "OK NAME")
+                    self.assertEqual(guest.exchange("NAME guest"), "OK NAME")
+                    self.assertEqual(guest.exchange("SETPROFILE_IMAGE BEGIN"), "ERR AUTH_REQUIRED")
+                    if not restart:
+                        self.assertEqual(alice.exchange("SETPROFILE_IMAGE BEGIN"), "OK SETPROFILE")
+                        self.assertEqual(alice.exchange("SETPROFILE_IMAGE CHUNK invalid"), "OK SETPROFILE")
+                        self.assertEqual(alice.exchange("SETPROFILE_IMAGE END"), "ERR INVALID_PROFILE")
+                        self.assertEqual(alice.exchange("SETPROFILE_IMAGE BEGIN"), "OK SETPROFILE")
+                        self.assertEqual(alice.exchange(f"SETPROFILE_IMAGE CHUNK {jpeg_data}"), "OK SETPROFILE")
+                        self.assertEqual(alice.exchange("SETPROFILE_IMAGE END"), "OK SETPROFILE")
+                    self.assertEqual(guest.exchange("PROFILE2 alice"), "PROFILE alice\t\t\t")
+                    self.assertEqual(guest.line(), f"PROFILE_IMAGE {jpeg_data}")
+                    self.assertEqual(guest.line(), "OK PROFILE2")
+                    self.assertEqual(guest.exchange("PROFILE alice"), "PROFILE alice\t\t\t")
+                    if restart:
+                        self.assertEqual(alice.exchange("SETPROFILE avatar"), "OK SETPROFILE")
+                        self.assertEqual(guest.exchange("PROFILE2 alice"), "PROFILE alice\t\t\t")
+                        self.assertEqual(guest.line(), "OK PROFILE2")
 
     def test_room_actions_and_legacy_chat_can_share_a_room(self):
         port = free_port()

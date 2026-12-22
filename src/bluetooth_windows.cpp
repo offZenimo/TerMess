@@ -217,7 +217,7 @@ int main(int argc, char** argv) {
     address.port = bluetooth::channel;
     const bool host = std::string_view(argv[3]) == "listen";
     const std::string_view command(argv[3]);
-    const bool discovery = command == "scan" || command == "visible";
+    const bool discovery = command == "scan" || command == "visible" || command == "address";
     BTH_ADDR remote = 0;
     if (!host && !discovery && !parseAddress(argv[3], remote)) {
         std::cerr << "Invalid Bluetooth address. Use AA:BB:CC:DD:EE:FF.\n";
@@ -238,7 +238,8 @@ int main(int argc, char** argv) {
     const UINT previousCodePage = GetConsoleOutputCP();
     if (!control) SetConsoleOutputCP(CP_UTF8);
     int status;
-    if (command == "visible") status = nearby::advertise(argv[1]);
+    if (command == "address") status = nearby::printLocalAddress();
+    else if (command == "visible") status = nearby::advertise(argv[1]);
     else if (command == "scan") status = nearby::scan();
     else status = run(argv[1], host, address, control);
     if (!control) SetConsoleOutputCP(previousCodePage);
